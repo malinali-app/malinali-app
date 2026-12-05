@@ -21,9 +21,10 @@ The app opens on a WhatsApp-style **conversation** screen.
 All inference runs 100% on-device (Whisper STT unloads before MarianMT loads to prevent RAM exhaustion on phones).
 
 #### 1. Spoken languages (STT, sherpa-onnx int8)
+- **Arabic (`ar`)**: [`malinali-app/whisper-small-ar-onnx`](https://huggingface.co/malinali-app/whisper-small-ar-onnx) (from [`arbml/whisper-small-ar`](https://huggingface.co/arbml/whisper-small-ar), prompted with `ar`). Speech → English is [`Xenova/opus-mt-ar-en`](https://huggingface.co/Xenova/opus-mt-ar-en) (Tatoeba BLEU 49.4). Speech → French continues with [`malinali-app/opus-mt-en-fr-onnx`](https://huggingface.co/malinali-app/opus-mt-en-fr-onnx).
 - **Wolof (`wo`)**: [`malinali-app/whisper-small-wolof-onnx`](https://huggingface.co/malinali-app/whisper-small-wolof-onnx) (from `M9and2M/whisper-small-wolof`, prompted with `en` — Whisper has no `<|wo|>` token).
 - **Yoruba (`yo`)**: [`malinali-app/whisper-small-yoruba-onnx`](https://huggingface.co/malinali-app/whisper-small-yoruba-onnx) (from `LyngualLabs/whisper-small-yoruba`).
-- **French / English**: [`malinali-app/whisper-small-onnx`](https://huggingface.co/malinali-app/whisper-small-onnx) (~375 Mo) or [`whisper-tiny-onnx`](https://huggingface.co/malinali-app/whisper-tiny-onnx) (~103 Mo).
+- **Spanish (`es`) / Portuguese (`pt`) / French / English**: [`malinali-app/whisper-small-onnx`](https://huggingface.co/malinali-app/whisper-small-onnx) (~375 Mo) or [`whisper-tiny-onnx`](https://huggingface.co/malinali-app/whisper-tiny-onnx) (~103 Mo), prompted with that language (transcript kept, then Marian). Spanish → English is [`Xenova/opus-mt-es-en`](https://huggingface.co/Xenova/opus-mt-es-en) (Tatoeba BLEU 59.6). Spanish → French is [`Xenova/opus-mt-es-fr`](https://huggingface.co/Xenova/opus-mt-es-fr) (Tatoeba BLEU 58.4). Portuguese → English is [`Xenova/opus-mt-ROMANCE-en`](https://huggingface.co/Xenova/opus-mt-ROMANCE-en) with the `>>pt<< ` prefix.
 
 #### 2. Translation paths (MarianMT)
 | Source | Target | Model / Strategy | BLEU / Quality |
@@ -33,6 +34,9 @@ All inference runs 100% on-device (Whisper STT unloads before MarianMT loads to 
 | **French (`fr`)** | **English (`en`)** | Voice: [`malinali-app/opus-mt-fr-en-onnx`](https://huggingface.co/malinali-app/opus-mt-fr-en-onnx) (standard Helsinki `opus-mt-fr-en`). Written boot may still use the tiny pack. | BLEU ~40+ |
 | **French (`fr`)** | **Wolof (`wo`)** | **Cascade**: `fr → en` ([`malinali-app/opus-mt-fr-en-onnx`](https://huggingface.co/malinali-app/opus-mt-fr-en-onnx)) then `en → wo` (`traduction-en-wolof` / [`LocaleNLP/eng_wolof`](https://huggingface.co/LocaleNLP/eng_wolof), prefix `>>wol<< `) | EN→WO **BLEU 76.1** (direct `traduction-fr-wolof` is BLEU 9.3, not used for voice/auto) |
 | **French (`fr`)** | **African languages** | Helsinki bilaterals with **BLEU ≥ 30** (e.g. Lingála `opus-mt-fr-ln` BLEU 30.5) | BLEU ≥ 30 |
+| **Spanish (`es`)** | **English (`en`)** | [`Xenova/opus-mt-es-en`](https://huggingface.co/Xenova/opus-mt-es-en) | **BLEU 59.6** |
+| **Spanish (`es`)** | **French (`fr`)** | [`Xenova/opus-mt-es-fr`](https://huggingface.co/Xenova/opus-mt-es-fr) | **BLEU 58.4** |
+| **Portuguese (`pt`)** | **English (`en`)** | [`Xenova/opus-mt-ROMANCE-en`](https://huggingface.co/Xenova/opus-mt-ROMANCE-en), prefix `>>pt<< ` | Romance→English (no published pt BLEU) |
 | **English (`en`)** | **French (`fr`)** | `Xenova/opus-mt-en-fr` | BLEU ~43.0 |
 | **English (`en`)** | **Wolof (`wo`)** | `malinali-app/traduction-en-wolof` (prefix `>>wol<< `) | **BLEU 76.1** |
 | **English (`en`)** | **African languages** | Helsinki bilaterals with **BLEU ≥ 30** (Igbo 39.5, Twi 38.2, Ewe 38.2, Shona 38.0, Lingála 36.7, Hausa 34.1, Kinyarwanda 33.3, Nyanja 31.4, Ganda 30.4) | BLEU ≥ 30 |

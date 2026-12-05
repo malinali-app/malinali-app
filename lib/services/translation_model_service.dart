@@ -28,8 +28,19 @@ class TranslationModel {
   /// Prepended to source text before Marian encode (e.g. `>>wol<< ` for en-mul).
   final String? sourcePrefix;
 
+  /// Xenova Optimum packs that store graphs under `onnx/` and have no
+  /// Candle safetensors. Voice downloads them as ONNX.
+  static const xenovaOnnxLayoutIds = <String>{
+    'Xenova/opus-mt-ar-en',
+    'Xenova/opus-mt-es-en',
+    'Xenova/opus-mt-es-fr',
+    'Xenova/opus-mt-ROMANCE-en',
+  };
+
   /// Optimum ONNX pack (`encoder_model.onnx` + `decoder_with_past_model.onnx`).
-  bool get isOnnx => modelId.toLowerCase().endsWith('-onnx');
+  bool get isOnnx =>
+      modelId.toLowerCase().endsWith('-onnx') ||
+      xenovaOnnxLayoutIds.contains(modelId);
 
   TranslationModel({
     required this.sourceLang,
@@ -935,6 +946,7 @@ class TranslationModelService {
         model.modelId,
         modelDir,
         filename,
+        remoteFilename: _xenovaOnnxRemote(model, filename),
         requiresAuth: model.requiresAuth,
         authToken: model.authToken,
         onProgress: !hasMerged && filename == 'decoder_with_past_model.onnx'
@@ -945,11 +957,21 @@ class TranslationModelService {
     return modelDir;
   }
 
+  /// These Xenova repos store Optimum graphs in `onnx/`, not the repo root.
+  String? _xenovaOnnxRemote(TranslationModel model, String filename) {
+    if (!TranslationModel.xenovaOnnxLayoutIds.contains(model.modelId) ||
+        !filename.endsWith('.onnx')) {
+      return null;
+    }
+    return 'onnx/$filename';
+  }
+
   Future<void> _downloadOneFile(
     String modelId,
     Directory modelDir,
     String filename, {
     String revision = 'main',
+    String? remoteFilename,
     bool requiresAuth = false,
     String? authToken,
     void Function(int received, int total)? onProgress,
@@ -962,7 +984,8 @@ class TranslationModelService {
       return;
     }
 
-    final url = 'https://huggingface.co/$modelId/resolve/$revision/$filename';
+    final remote = remoteFilename ?? filename;
+    final url = 'https://huggingface.co/$modelId/resolve/$revision/$remote';
     String? bearer;
     if (authToken != null && authToken.trim().isNotEmpty) {
       bearer = authToken.trim();

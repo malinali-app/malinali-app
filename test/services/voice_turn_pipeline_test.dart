@@ -155,6 +155,98 @@ void main() {
     ]);
   });
 
+  test('Spanish to French keeps the Spanish transcript and uses es→fr', () async {
+    final whisper = _FakeWhisper()..transcript = 'Me llamo Ana';
+    final seen = <String, String>{};
+    final plan = const VoiceSpeechResolver().resolve(
+      const VoicePreferences(
+        sourceIso: 'es',
+        targetIso: 'fr',
+        whisperSize: VoiceWhisperSize.quality,
+      ),
+    );
+    final turn = await VoiceTurnPipeline(
+      whisper: whisper,
+      modelService: _FakeModelService(),
+      translate: (model, text) async {
+        seen[model.modelId] = text;
+        if (model.modelId == 'Xenova/opus-mt-es-fr') return 'Je m\'appelle Ana';
+        throw StateError('unexpected model ${model.modelId}');
+      },
+    ).run(wavPath: 'spanish.wav', plan: plan);
+
+    expect(plan.strategy, VoiceSpeechStrategy.directTranslate);
+    expect(whisper.language, 'es');
+    expect(whisper.translate, isFalse);
+    expect(whisper.pack, isNull);
+    expect(seen['Xenova/opus-mt-es-fr'], 'Me llamo Ana');
+    expect(turn.sourceTranscript, 'Me llamo Ana');
+    expect(turn.targetText, 'Je m\'appelle Ana');
+  });
+
+  test('Portuguese to English prefixes the Romance model with >>pt<<', () async {
+    final whisper = _FakeWhisper()..transcript = 'Olá mundo';
+    final seen = <String, String>{};
+    final plan = const VoiceSpeechResolver().resolve(
+      const VoicePreferences(
+        sourceIso: 'pt',
+        targetIso: 'en',
+        whisperSize: VoiceWhisperSize.quality,
+      ),
+    );
+    final turn = await VoiceTurnPipeline(
+      whisper: whisper,
+      modelService: _FakeModelService(),
+      translate: (model, text) async {
+        seen[model.modelId] = text;
+        if (model.modelId == 'Xenova/opus-mt-ROMANCE-en') return 'Hello world';
+        throw StateError('unexpected model ${model.modelId}');
+      },
+    ).run(wavPath: 'portuguese.wav', plan: plan);
+
+    expect(whisper.language, 'pt');
+    expect(whisper.translate, isFalse);
+    expect(seen['Xenova/opus-mt-ROMANCE-en'], '>>pt<< Olá mundo');
+    expect(turn.sourceTranscript, 'Olá mundo');
+    expect(turn.targetText, 'Hello world');
+  });
+
+  test('Arabic to French runs arabic-small then ar→en then en→fr', () async {
+    final whisper = _FakeWhisper()..transcript = 'اسمي محمد';
+    final seen = <String, String>{};
+    final plan = const VoiceSpeechResolver().resolve(
+      const VoicePreferences(
+        sourceIso: 'ar',
+        targetIso: 'fr',
+        whisperSize: VoiceWhisperSize.quality,
+      ),
+    );
+    final turn = await VoiceTurnPipeline(
+      whisper: whisper,
+      modelService: _FakeModelService(),
+      translate: (model, text) async {
+        seen[model.modelId] = text;
+        switch (model.modelId) {
+          case 'Xenova/opus-mt-ar-en':
+            return 'My name is Mohamed';
+          case 'malinali-app/opus-mt-en-fr-onnx':
+            return 'Je m\'appelle Mohamed';
+        }
+        throw StateError('unexpected model ${model.modelId}');
+      },
+    ).run(wavPath: 'arabic.wav', plan: plan);
+
+    expect(plan.strategy, VoiceSpeechStrategy.transcribeThenMarianToEnglish);
+    expect(whisper.language, 'ar');
+    expect(whisper.translate, isFalse);
+    expect(whisper.pack?.id, 'arabic-small');
+    expect(seen['Xenova/opus-mt-ar-en'], 'اسمي محمد');
+    expect(seen['malinali-app/opus-mt-en-fr-onnx'], 'My name is Mohamed');
+    expect(turn.sourceTranscript, 'اسمي محمد');
+    expect(turn.englishText, 'My name is Mohamed');
+    expect(turn.targetText, 'Je m\'appelle Mohamed');
+  });
+
   test('Wolof cascade runs wolof-small then wo→en then en→fr', () async {
     final whisper = _FakeWhisper()..transcript = 'Nanga def';
     final seen = <String, String>{};

@@ -178,6 +178,17 @@ const List<WhisperSpecialistPack> kWhisperSpecialistPacks = [
     upstreamRepo: 'M9and2M/whisper-small-wolof',
   ),
   WhisperSpecialistPack(
+    id: 'arabic-small',
+    labelFr: 'Arabe (small)',
+    iso: 'ar',
+    // Whisper has <|ar|>. MSA fine-tune of openai/whisper-small on MGB-2.
+    whisperLang: 'ar',
+    onnxRepo: WhisperOnnxRepo(repoId: 'malinali-app/whisper-small-ar-onnx'),
+    downloadSizeHint: 'environ 375 Mo',
+    hasMarianOutbound: true,
+    upstreamRepo: 'arbml/whisper-small-ar',
+  ),
+  WhisperSpecialistPack(
     id: 'fon-small',
     labelFr: 'Fon → Français (small)',
     iso: 'fon',

@@ -60,7 +60,7 @@ void main() {
       messenger.setMockMessageHandler(name, (_) async => null);
     }
   });
-  testWidgets('Screen 1 shows English and Français only (no Wolof source)', (tester) async {
+  testWidgets('Screen 1 shows English, Français, Spanish, Portuguese, and Arabic (no Wolof source)', (tester) async {
     final store = _MockStore();
     final pipeline = _FakePipeline(isReady: true);
 
@@ -79,6 +79,12 @@ void main() {
 
     expect(find.text('English'), findsOneWidget);
     expect(find.text('Français'), findsOneWidget);
+    expect(find.text('Español'), findsOneWidget);
+    expect(find.text('Spanish'), findsOneWidget);
+    expect(find.text('Português'), findsOneWidget);
+    expect(find.text('Portuguese'), findsOneWidget);
+    expect(find.text('العربية'), findsOneWidget);
+    expect(find.text('Arabic'), findsOneWidget);
     // Wolof is a target only, not a spoken source.
     expect(find.text('Wolof'), findsNothing);
 

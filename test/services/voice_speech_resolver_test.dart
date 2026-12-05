@@ -99,9 +99,133 @@ void main() {
     expect(plan.sourceToEnglish?.modelId, 'malinali-app/opus-mt-rw-fr');
   });
 
-  test('spoken language list includes English, French, and Fon', () {
+  test('spoken language list includes English, French, Spanish, Portuguese, Arabic, and Fon', () {
     final packs = voiceSpokenLanguagePacks();
-    expect(packs.map((p) => p.id), ['generic-en', 'generic-fr', 'fon-small']);
+    expect(packs.map((p) => p.id), [
+      'generic-en',
+      'generic-fr',
+      'generic-es',
+      'generic-pt',
+      'arabic-small',
+      'fon-small',
+    ]);
+  });
+
+  test('Arabic to English uses the arbml fine-tune and opus-mt-ar-en', () {
+    final plan = resolver.resolve(
+      const VoicePreferences(
+        sourceIso: 'ar',
+        targetIso: 'en',
+        whisperSize: VoiceWhisperSize.quality,
+      ),
+    );
+    expect(plan.strategy, VoiceSpeechStrategy.directTranslate);
+    expect(plan.specialist?.id, 'arabic-small');
+    expect(plan.whisperLanguage, 'ar');
+    expect(plan.translateToEnglish, isFalse);
+    expect(plan.sourceToEnglish?.modelId, 'Xenova/opus-mt-ar-en');
+    expect(plan.sourceToEnglish?.isOnnx, isTrue);
+    expect(plan.englishToTarget, isNull);
+    expect(plan.marianDownloads.map((m) => m.modelId), [
+      'Xenova/opus-mt-ar-en',
+    ]);
+  });
+
+  test('Arabic to French transcribes then bridges through English', () {
+    final plan = resolver.resolve(
+      const VoicePreferences(
+        sourceIso: 'ar',
+        targetIso: 'fr',
+        whisperSize: VoiceWhisperSize.quality,
+      ),
+    );
+    expect(plan.strategy, VoiceSpeechStrategy.transcribeThenMarianToEnglish);
+    expect(plan.specialist?.id, 'arabic-small');
+    expect(plan.whisperLanguage, 'ar');
+    expect(plan.translateToEnglish, isFalse);
+    expect(plan.sourceToEnglish?.modelId, 'Xenova/opus-mt-ar-en');
+    expect(plan.englishToTarget?.modelId, 'malinali-app/opus-mt-en-fr-onnx');
+  });
+
+  test('Spanish to English transcribes with generic Whisper then opus-mt-es-en', () {
+    final plan = resolver.resolve(
+      const VoicePreferences(
+        sourceIso: 'es',
+        targetIso: 'en',
+        whisperSize: VoiceWhisperSize.quality,
+      ),
+    );
+    expect(plan.strategy, VoiceSpeechStrategy.directTranslate);
+    expect(plan.specialist, isNull);
+    expect(plan.needsGenericWhisper, isTrue);
+    expect(plan.whisperLanguage, 'es');
+    expect(plan.translateToEnglish, isFalse);
+    expect(plan.sourceToEnglish?.modelId, 'Xenova/opus-mt-es-en');
+    expect(plan.sourceToEnglish?.isOnnx, isTrue);
+    expect(plan.sourceToEnglish?.sourcePrefix, isNull);
+    expect(plan.englishToTarget, isNull);
+  });
+
+  test('Spanish to French is a direct es→fr hop', () {
+    final plan = resolver.resolve(
+      const VoicePreferences(
+        sourceIso: 'es',
+        targetIso: 'fr',
+        whisperSize: VoiceWhisperSize.quality,
+      ),
+    );
+    expect(plan.strategy, VoiceSpeechStrategy.directTranslate);
+    expect(plan.whisperLanguage, 'es');
+    expect(plan.translateToEnglish, isFalse);
+    expect(plan.sourceToEnglish?.modelId, 'Xenova/opus-mt-es-fr');
+    expect(plan.sourceToEnglish?.isOnnx, isTrue);
+    expect(plan.englishToTarget, isNull);
+  });
+
+  test('Portuguese to English uses ROMANCE-en with a pt prefix', () {
+    final plan = resolver.resolve(
+      const VoicePreferences(
+        sourceIso: 'pt',
+        targetIso: 'en',
+        whisperSize: VoiceWhisperSize.quality,
+      ),
+    );
+    expect(plan.strategy, VoiceSpeechStrategy.directTranslate);
+    expect(plan.specialist, isNull);
+    expect(plan.needsGenericWhisper, isTrue);
+    expect(plan.whisperLanguage, 'pt');
+    expect(plan.translateToEnglish, isFalse);
+    expect(plan.sourceToEnglish?.modelId, 'Xenova/opus-mt-ROMANCE-en');
+    expect(plan.sourceToEnglish?.isOnnx, isTrue);
+    expect(plan.sourceToEnglish?.sourcePrefix, '>>pt<< ');
+    expect(plan.englishToTarget, isNull);
+  });
+
+  test('Spanish and Portuguese prefs are not migrated away', () {
+    final spanish = VoicePreferences.fromJson({
+      'sourceIso': 'es',
+      'targetIso': 'fr',
+      'whisperSize': 'quality',
+    });
+    expect(spanish.sourceIso, 'es');
+    expect(spanish.targetIso, 'fr');
+    final portuguese = VoicePreferences.fromJson({
+      'sourceIso': 'pt',
+      'targetIso': 'en',
+      'whisperSize': 'quality',
+    });
+    expect(portuguese.sourceIso, 'pt');
+    expect(portuguese.targetIso, 'en');
+  });
+
+  test('Arabic prefs are not migrated away', () {
+    final prefs = VoicePreferences.fromJson({
+      'sourceIso': 'ar',
+      'targetIso': 'fr',
+      'whisperSize': 'quality',
+    });
+    expect(prefs.sourceIso, 'ar');
+    expect(prefs.targetIso, 'fr');
   });
 
   test('Fon → French uses frenchOutputFineTune with fr prompt', () {

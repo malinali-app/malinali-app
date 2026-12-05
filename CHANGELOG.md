@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.1 - 21 octobre 2026
+- Spanish voice: generic Whisper prompted with `es`, then `Xenova/opus-mt-es-en` (Tatoeba BLEU 59.6) or `Xenova/opus-mt-es-fr` (Tatoeba BLEU 58.4)
+- Portuguese voice: generic Whisper prompted with `pt`, then `Xenova/opus-mt-ROMANCE-en` with prefix `>>pt<< ` (English only)
+- Arabic voice: `arbml/whisper-small-ar` as `malinali-app/whisper-small-ar-onnx`, then `Xenova/opus-mt-ar-en` (French continues through `opus-mt-en-fr-onnx`)
 - rework whatsapp vocal note sharing to avoid redownloading the model
 
 ## 1.3.0 - 21 octobre 2026

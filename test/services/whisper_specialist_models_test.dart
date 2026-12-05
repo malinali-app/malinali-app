@@ -4,7 +4,7 @@ import 'package:malinali/services/whisper_specialist_models.dart';
 
 void main() {
   test('catalogue lists specialist packs with first-wave downloads', () {
-    expect(kWhisperSpecialistPacks, hasLength(8));
+    expect(kWhisperSpecialistPacks, hasLength(10));
     final fineTunes =
         kWhisperSpecialistPacks
             .where((p) => p.id.endsWith('-small') && p.isDownloadable)
@@ -13,6 +13,8 @@ void main() {
       'swahili-small',
       'yoruba-small',
       'wolof-small',
+      'arabic-small',
+      'fon-small',
     ]);
     for (final pack in fineTunes) {
       expect(pack.onnxRepo?.repoId, contains('malinali-app/'));
@@ -83,6 +85,17 @@ void main() {
     expect(wolof.upstreamRepo, 'M9and2M/whisper-small-wolof');
     expect(wolof.dirName, 'wolof-small');
     expect(whisperSpecialistById('wolof-asr'), isNull);
+  });
+
+  test('arabic-small is the arbml MGB-2 fine-tune prompted with Arabic', () {
+    final arabic = whisperSpecialistById('arabic-small')!;
+    expect(arabic.isDownloadable, isTrue);
+    expect(arabic.whisperLang, 'ar');
+    expect(arabic.translate, isFalse);
+    expect(arabic.hasMarianOutbound, isTrue);
+    expect(arabic.onnxRepo?.repoId, 'malinali-app/whisper-small-ar-onnx');
+    expect(arabic.upstreamRepo, 'arbml/whisper-small-ar');
+    expect(languageIsoCode(languageForWhisperIso('ar')!), 'ar');
   });
 }
 
