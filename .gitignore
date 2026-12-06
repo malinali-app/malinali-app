@@ -44,10 +44,6 @@ app.*.map.json
 /android/app/profile
 /android/app/release
 
-# Large model files and datasets (should use Git LFS or external storage)
-# assets/models/*.onnx
-# assets/models/tokenizer.json
-
 # CocoaPods
 **/Pods/
 **/Podfile.lock
@@ -95,3 +91,43 @@ hobbit.txt
 # Python
 __pycache__/
 .venv/
+/BUILDME.md
+/assets/combined_src.txt
+/assets/combined_tgt.txt
+assets/malinali.db
+/assets/fra-ful
+/secrets.txt
+/secret.txt
+/secret_write.txt
+/secret_turso.txt
+/tools
+BUILDME.md
+android/.kotlin/
+
+# Large Marian weights (copy via scripts/prepare_app_assets.sh)
+/assets/fr-pul/model.safetensors
+/assets/fr-pul/tokenizer-enc.json
+/assets/fr-pul/tokenizer-dec.json
+/assets/fr-pul/config.json
+/Xenova_opus-mt-fr-es
+er/build
+/ecrit
+/scripts/prepare_app_assets.sh
+hobbit.txt
+test/fixtures/audio/PTT-20260928-WA0003.opus
+/hugging_face_malinali_secret.txt
+/.cache/
+tool/publish_african_candle.py
+/aptabase.txt
+/lib/secrets.dart
+/temp_model
+/model_upload_files
+/Malinali_do_not_delete
+/hf_download.txt
+/secret_cw.txt
+android/build/reports/problems/problems-report.html
+tool/export_marian_onnx/export_marian_onnx.py
+tool/export_marian_onnx/models.py
+tool/export_marian_onnx/requirements.txt
+/native/marian_onnx/build
+/native/marian_onnx/build_dll

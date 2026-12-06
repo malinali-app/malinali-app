@@ -1,83 +1,74 @@
 name: malinali
-description: "A new Flutter project."
-# The following line prevents the package from being accidentally published to
-# pub.dev using `flutter pub publish`. This is preferred for private packages.
-publish_to: 'none' # Remove this line if you wish to publish to pub.dev
+description: "French ↔ Pulaar translator (on-device MarianMT)."
+publish_to: 'none'
 
-version: 1.0.0+1
+version: 1.3.2+132
 
 environment:
-  sdk: ^3.7.2 #3.10.1
+  sdk: ^3.7.2
 
-# Dependencies specify other packages that your package needs in order to work.
-# To automatically upgrade your package dependencies to the latest versions
-# consider running `flutter pub upgrade --major-versions`. Alternatively,
-# dependencies can be manually updated by changing the version numbers below to
-# the latest version available on pub.dev. To see which dependencies have newer
-# versions available, run `flutter pub outdated`.
 dependencies:
   flutter:
     sdk: flutter
 
+  intl: any
   path_provider: ^2.1.1
   args: ^2.7.0
-  fonnx:
-    git:
-      url: https://github.com/malinali-app/fonnx # uses correct output name "last_hidden_state"
-      ref: 3d4d13a587b0ada9c23b1115ddd153d5e03afdaa
-  ml_algo:
-    git: 
-      url: https://github.com/malinali-app/ml_algo
-      ref: add70b8212cb1ffd70138742a1c215235304e9e5
+  aptabase_flutter: ^0.5.0
 
-  vosk_flutter: #^0.3.48 - missing the android namespace in the gradle
+#  device_info_plus: ^13.2.0 #^11.1.1 # constrained by aptabase_flutter 0.5.0
+  package_info_plus: ^10.2.1 #^8.3.1 #^8.1.1  
+  connectivity_plus: ^7.0.0
+  internet_connection_checker_plus: ^2.5.2
+  wakelock_plus: ^1.2.8
+
+
+  marian_flutter:
+    path: ../marian_flutter
+  languages_dart: ^1.0.1
+  dio: ^5.8.0
+
+  vosk_flutter:
     git:
       url: https://github.com/malinali-app/vosk-flutter
-      ref: 7e1b2b98be6c6aebe4c17ac82d0eb076e9e28cd7
-  permission_handler: #^12.0.0 #above missing windows header file makes it buggy ^11.3.1
+      ref: bd5f53e
+  permission_handler:
     git:
       url: https://github.com/weebi-com/flutter-permission-handler/
       ref: e4029c615a6e1fcb1ddfd7c66cf6f09324de3ab3
       path: permission_handler
-  ml_linalg: ^13.11.15
-  ml_dataframe: ^1.6.0
-  stemmer: any #^3.2.0
-  file_picker: ^8.1.4
-  sqlite3_flutter_libs: ^0.5.18
-  archive: ^3.4.0
-  share_plus: ^10.1.4
-  libsql_dart: ^0.8.0
+  share_plus: ^13.3.0
+  url_launcher: ^6.3.1
+  flutter_tts: ^4.2.2
+  record: ^7.1.1
+  just_audio: ^0.9.40
+  just_audio_windows_plus: ^0.5.3
+  lottie: ^3.1.0
+  path: ^1.9.0
+  archive: ^3.6.1
+  filebridge:
+    path: packages/filebridge
+  # Leanest maintained Flutter package that includes Opus (WhatsApp voice notes).
+  ffmpeg_kit_flutter_new_audio: ^2.5.2 #for WhatsApp voice note transcription
+  sherpa_onnx: ^1.13.8
+  ffi: ^2.2.0
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
-
-  # The "flutter_lints" package below contains a set of recommended lints to
-  # encourage good coding practices. The lint set provided by the package is
-  # activated in the `analysis_options.yaml` file located at the root of your
-  # package. See that file for information about deactivating specific lint
-  # rules and activating additional ones.
+  integration_test:
+    sdk: flutter
   flutter_lints: any
   flutter_launcher_icons: ^0.13.1
+  build_runner: ^2.4.8
+  mockito: ^5.4.4
 
-# For information on the generic Dart part of this file, see the
-# following page: https://dart.dev/tools/pub/pubspec
-
-# The following section is specific to Flutter packages.
 flutter:
-
-  # The following line ensures that the Material Icons font is
-  # included with your application, so that you can use the icons in
-  # the material Icons class.
   uses-material-design: true
 
-  # Assets
   assets:
-    - assets/models/all-MiniLM-L6-v2.onnx.zip
-    - assets/models/tokenizer.json
     - assets/malinali_logo.jpg
-    - assets/malinali.db.zip
-    - assets/vosk-model-small-fr-0.22.zip
+    - assets/dustbin_grey.json
 
   fonts:
     - family: NotoSans
@@ -87,38 +78,11 @@ flutter:
         - asset: assets/fonts/NotoSans-Bold.ttf
           weight: 700
 
-  # An image asset can refer to one or more resolution-specific "variants", see
-  # https://flutter.dev/to/resolution-aware-images
-
-  # For details regarding adding assets from package dependencies, see
-  # https://flutter.dev/to/asset-from-package
-
-  # To add custom fonts to your application, add a fonts section here,
-  # in this "flutter" section. Each entry in this list should have a
-  # "family" key with the font family name, and a "fonts" key with a
-  # list giving the asset and other descriptors for the font. For
-  # example:
-  # fonts:
-  #   - family: Schyler
-  #     fonts:
-  #       - asset: fonts/Schyler-Regular.ttf
-  #       - asset: fonts/Schyler-Italic.ttf
-  #         style: italic
-  #   - family: Trajan Pro
-  #     fonts:
-  #       - asset: fonts/TrajanPro.ttf
-  #       - asset: fonts/TrajanPro_Bold.ttf
-  #         weight: 700
-  #
-  # For details regarding fonts from package dependencies,
-  # see https://flutter.dev/to/font-from-package
-
-# Flutter Launcher Icons configuration
 flutter_launcher_icons:
   android: true
   ios: true
   image_path: "assets/malinali_logo.jpg"
-  min_sdk_android: 21 # android min sdk min:16, default 21
+  min_sdk_android: 24
   windows:
     generate: true
     image_path: "assets/malinali_logo.jpg"
