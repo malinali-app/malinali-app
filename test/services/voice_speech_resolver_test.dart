@@ -106,12 +106,12 @@ void main() {
       'generic-fr',
       'generic-es',
       'generic-pt',
-      'arabic-small',
+      'generic-ar',
       'fon-small',
     ]);
   });
 
-  test('Arabic to English uses the arbml fine-tune and opus-mt-ar-en', () {
+  test('Arabic to English is Whisper translate, with no Marian model', () {
     final plan = resolver.resolve(
       const VoicePreferences(
         sourceIso: 'ar',
@@ -119,19 +119,17 @@ void main() {
         whisperSize: VoiceWhisperSize.quality,
       ),
     );
-    expect(plan.strategy, VoiceSpeechStrategy.directTranslate);
-    expect(plan.specialist?.id, 'arabic-small');
+    expect(plan.strategy, VoiceSpeechStrategy.genericTranslate);
+    expect(plan.specialist, isNull);
+    expect(plan.needsGenericWhisper, isTrue);
     expect(plan.whisperLanguage, 'ar');
-    expect(plan.translateToEnglish, isFalse);
-    expect(plan.sourceToEnglish?.modelId, 'Xenova/opus-mt-ar-en');
-    expect(plan.sourceToEnglish?.isOnnx, isTrue);
+    expect(plan.translateToEnglish, isTrue);
+    expect(plan.sourceToEnglish, isNull);
     expect(plan.englishToTarget, isNull);
-    expect(plan.marianDownloads.map((m) => m.modelId), [
-      'Xenova/opus-mt-ar-en',
-    ]);
+    expect(plan.marianDownloads, isEmpty);
   });
 
-  test('Arabic to French transcribes then bridges through English', () {
+  test('Arabic to French is Whisper English then English→French Marian', () {
     final plan = resolver.resolve(
       const VoicePreferences(
         sourceIso: 'ar',
@@ -139,15 +137,15 @@ void main() {
         whisperSize: VoiceWhisperSize.quality,
       ),
     );
-    expect(plan.strategy, VoiceSpeechStrategy.transcribeThenMarianToEnglish);
-    expect(plan.specialist?.id, 'arabic-small');
+    expect(plan.strategy, VoiceSpeechStrategy.genericTranslate);
+    expect(plan.specialist, isNull);
     expect(plan.whisperLanguage, 'ar');
-    expect(plan.translateToEnglish, isFalse);
-    expect(plan.sourceToEnglish?.modelId, 'Xenova/opus-mt-ar-en');
+    expect(plan.translateToEnglish, isTrue);
+    expect(plan.sourceToEnglish, isNull);
     expect(plan.englishToTarget?.modelId, 'malinali-app/opus-mt-en-fr-onnx');
   });
 
-  test('Spanish to English transcribes with generic Whisper then opus-mt-es-en', () {
+  test('Spanish to English is Whisper translate, with no Marian model', () {
     final plan = resolver.resolve(
       const VoicePreferences(
         sourceIso: 'es',
@@ -155,18 +153,17 @@ void main() {
         whisperSize: VoiceWhisperSize.quality,
       ),
     );
-    expect(plan.strategy, VoiceSpeechStrategy.directTranslate);
+    expect(plan.strategy, VoiceSpeechStrategy.genericTranslate);
     expect(plan.specialist, isNull);
     expect(plan.needsGenericWhisper, isTrue);
     expect(plan.whisperLanguage, 'es');
-    expect(plan.translateToEnglish, isFalse);
-    expect(plan.sourceToEnglish?.modelId, 'Xenova/opus-mt-es-en');
-    expect(plan.sourceToEnglish?.isOnnx, isTrue);
-    expect(plan.sourceToEnglish?.sourcePrefix, isNull);
+    expect(plan.translateToEnglish, isTrue);
+    expect(plan.sourceToEnglish, isNull);
     expect(plan.englishToTarget, isNull);
+    expect(plan.marianDownloads, isEmpty);
   });
 
-  test('Spanish to French is a direct es→fr hop', () {
+  test('Spanish to French is Whisper English then English→French Marian', () {
     final plan = resolver.resolve(
       const VoicePreferences(
         sourceIso: 'es',
@@ -174,15 +171,14 @@ void main() {
         whisperSize: VoiceWhisperSize.quality,
       ),
     );
-    expect(plan.strategy, VoiceSpeechStrategy.directTranslate);
+    expect(plan.strategy, VoiceSpeechStrategy.genericTranslate);
     expect(plan.whisperLanguage, 'es');
-    expect(plan.translateToEnglish, isFalse);
-    expect(plan.sourceToEnglish?.modelId, 'Xenova/opus-mt-es-fr');
-    expect(plan.sourceToEnglish?.isOnnx, isTrue);
-    expect(plan.englishToTarget, isNull);
+    expect(plan.translateToEnglish, isTrue);
+    expect(plan.sourceToEnglish, isNull);
+    expect(plan.englishToTarget?.modelId, 'malinali-app/opus-mt-en-fr-onnx');
   });
 
-  test('Portuguese to English uses ROMANCE-en with a pt prefix', () {
+  test('Portuguese to English is Whisper translate, with no Marian model', () {
     final plan = resolver.resolve(
       const VoicePreferences(
         sourceIso: 'pt',
@@ -190,15 +186,14 @@ void main() {
         whisperSize: VoiceWhisperSize.quality,
       ),
     );
-    expect(plan.strategy, VoiceSpeechStrategy.directTranslate);
+    expect(plan.strategy, VoiceSpeechStrategy.genericTranslate);
     expect(plan.specialist, isNull);
     expect(plan.needsGenericWhisper, isTrue);
     expect(plan.whisperLanguage, 'pt');
-    expect(plan.translateToEnglish, isFalse);
-    expect(plan.sourceToEnglish?.modelId, 'Xenova/opus-mt-ROMANCE-en');
-    expect(plan.sourceToEnglish?.isOnnx, isTrue);
-    expect(plan.sourceToEnglish?.sourcePrefix, '>>pt<< ');
+    expect(plan.translateToEnglish, isTrue);
+    expect(plan.sourceToEnglish, isNull);
     expect(plan.englishToTarget, isNull);
+    expect(plan.marianDownloads, isEmpty);
   });
 
   test('Spanish and Portuguese prefs are not migrated away', () {

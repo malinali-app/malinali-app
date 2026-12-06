@@ -107,9 +107,14 @@ class VoiceSpeechResolver {
       );
     }
 
-    // Spoken French: generic Whisper tiny/small with task=translate, so the
-    // transcript is already English. No French→English Marian hop.
-    if (sourceIso == 'fr') {
+    // French, Arabic, Spanish, Portuguese: generic multilingual Whisper with
+    // task=translate. The text is already English. No source-language Marian
+    // model (not opus-mt-ar-en, es-en, es-fr, or ROMANCE-en). A further target
+    // is Marian from that English text.
+    if (sourceIso == 'fr' ||
+        sourceIso == 'ar' ||
+        sourceIso == 'es' ||
+        sourceIso == 'pt') {
       final englishToTarget = targetIso == 'en' || targetIso == sourceIso
           ? null
           : curatedMarianForPair(sourceIso: 'en', targetIso: targetIso);
@@ -117,7 +122,7 @@ class VoiceSpeechResolver {
         strategy: VoiceSpeechStrategy.genericTranslate,
         whisperSize: prefs.whisperSize,
         sourceIso: sourceIso,
-        whisperLanguage: 'fr',
+        whisperLanguage: sourceIso,
         englishToTarget: englishToTarget,
       );
     }

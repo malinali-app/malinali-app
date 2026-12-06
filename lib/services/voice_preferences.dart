@@ -40,8 +40,8 @@ class VoicePreferences {
   final bool useFastSttForEnFr;
 
   /// Voice sources we stand behind: FR/EN speech → Wolof (and other high-BLEU
-  /// targets), Fon speech → French, Arabic speech → English or French,
-  /// Spanish speech → English or French, and Portuguese speech → English.
+  /// targets), Fon speech → French, and Arabic, Spanish, or Portuguese speech
+  /// translated to English by Whisper, then Marian from that English text.
   static const defaults = VoicePreferences(
     sourceIso: 'fr',
     targetIso: 'wo',
@@ -117,11 +117,10 @@ class VoicePreferences {
 
 /// Spoken languages offered on the voice home.
 ///
-/// FR/EN/ES/PT use the generic multilingual Whisper (prompted with that
-/// language, then Marian). Arabic uses the MGB-2 small fine-tune. Fon uses
-/// the Fo→FR specialist.
+/// FR/ES/PT/AR use the generic multilingual Whisper with task=translate
+/// (output is English). English is transcribed. Fon uses the Fo→FR
+/// specialist. The Arabic ASR fine-tune is not on this path.
 List<WhisperSpecialistPack> voiceSpokenLanguagePacks() {
-  final arabic = whisperSpecialistById('arabic-small');
   final fon = whisperSpecialistById('fon-small');
   return [
     const WhisperSpecialistPack(
@@ -164,7 +163,16 @@ List<WhisperSpecialistPack> voiceSpokenLanguagePacks() {
       upstreamRepo: 'openai/whisper',
       builtin: true,
     ),
-    if (arabic != null && arabic.isDownloadable) arabic,
+    const WhisperSpecialistPack(
+      id: 'generic-ar',
+      labelFr: 'Arabe (générique)',
+      iso: 'ar',
+      whisperLang: 'ar',
+      downloadSizeHint: 'Modèle de base',
+      hasMarianOutbound: true,
+      upstreamRepo: 'openai/whisper',
+      builtin: true,
+    ),
     if (fon != null && fon.isDownloadable) fon,
   ];
 }
@@ -229,48 +237,9 @@ final TranslationModel kPinnedEnFrModel = voiceOnnxHop(
   ),
 );
 
-/// Pinned Spanish → English (Tatoeba BLEU 59.6). Xenova Optimum ONNX.
-final TranslationModel kPinnedEsEnModel = TranslationModel(
-  sourceLang: Languages.spanish,
-  targetLang: Languages.english,
-  modelId: 'Xenova/opus-mt-es-en',
-  downloadSizeHint: '~290 Mo',
-  qualityHint: formatOpusBleuHint('BLEU 59.6'),
-);
-
-/// Pinned Spanish → French (Tatoeba BLEU 58.4). Direct hop, not via English.
-final TranslationModel kPinnedEsFrModel = TranslationModel(
-  sourceLang: Languages.spanish,
-  targetLang: Languages.french,
-  modelId: 'Xenova/opus-mt-es-fr',
-  downloadSizeHint: '~290 Mo',
-  qualityHint: formatOpusBleuHint('BLEU 58.4'),
-);
-
-/// Pinned Portuguese → English. No bilateral opus-mt-pt-en exists.
-/// `Xenova/opus-mt-ROMANCE-en` is many Romance languages → English.
-/// SentencePiece splits `>>pt<<` into pieces (no unknown token), which is
-/// how this model selects Portuguese.
-final TranslationModel kPinnedPtEnModel = TranslationModel(
-  sourceLang: kPortuguese,
-  targetLang: Languages.english,
-  modelId: 'Xenova/opus-mt-ROMANCE-en',
-  downloadSizeHint: '~290 Mo',
-  sourcePrefix: '>>pt<< ',
-);
-
-/// Pinned Arabic → English hop (Tatoeba BLEU 49.4). Xenova Optimum ONNX
-/// (`onnx/` graphs). Used directly, and as the first hop of Arabic → French
-/// (then [kPinnedEnFrModel]).
-final TranslationModel kPinnedArEnModel = TranslationModel(
-  sourceLang: Languages.arabic,
-  targetLang: Languages.english,
-  modelId: 'Xenova/opus-mt-ar-en',
-  downloadSizeHint: '~290 Mo',
-  qualityHint: formatOpusBleuHint('BLEU 49.4'),
-);
-
-/// Pinned French → English hop for the Wolof cascade (and FR→EN voice).
+/// Pinned French → English hop for written translation and cascades that
+/// still need a French text model. Voice FR/AR/ES/PT → English is Whisper
+/// task=translate, not this pack.
 final TranslationModel kPinnedFrEnModel = voiceOnnxHop(
   TranslationModel(
     sourceLang: Languages.french,
@@ -334,10 +303,6 @@ TranslationModel? curatedMarianForPair({
   final tgt = targetIso.toLowerCase();
   if (src == 'en' && tgt == 'fr') return kPinnedEnFrModel;
   if (src == 'fr' && tgt == 'en') return kPinnedFrEnModel;
-  if (src == 'ar' && tgt == 'en') return kPinnedArEnModel;
-  if (src == 'es' && tgt == 'en') return kPinnedEsEnModel;
-  if (src == 'es' && tgt == 'fr') return kPinnedEsFrModel;
-  if (src == 'pt' && tgt == 'en') return kPinnedPtEnModel;
   for (final pair in kAfricanHelsinkiOpusPairs) {
     if (pair.sourceIso == src && pair.targetIso == tgt) {
       final source = voiceLanguageByIso(pair.sourceIso);

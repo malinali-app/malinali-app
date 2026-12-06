@@ -16,8 +16,8 @@ class AppSourceLanguage {
 
 /// Spoken sources for voice onboarding. Wolof is a **target** only (EN/FR→WO);
 /// WO→EN/FR vocal quality is not offered. Fon is Fon audio → French only.
-/// Arabic is MSA speech → English, or English then French.
-/// Spanish is speech → English or French. Portuguese is speech → English.
+/// Arabic, Spanish, and Portuguese speech is Whisper task=translate to
+/// English. French (and any other further target) is Marian from that English.
 const List<AppSourceLanguage> kSupportedSourceLanguages = [
   AppSourceLanguage(iso: 'en', name: 'English', nameEn: 'English'),
   AppSourceLanguage(iso: 'fr', name: 'Français', nameEn: 'French'),
@@ -63,49 +63,29 @@ List<TargetLanguageOption> getAvailableTargetLanguages({
 }) {
   final src = sourceIso.toLowerCase();
 
-  // Spanish: direct es→en (Tatoeba BLEU 59.6) and es→fr (Tatoeba BLEU 58.4).
-  if (src == 'es') {
+  // Whisper task=translate → English. French is Marian English → French.
+  if (src == 'es' || src == 'ar') {
     return _sortedByName(const [
       TargetLanguageOption(
         iso: 'en',
         name: 'English',
         nameEn: 'English',
-        qualityHint: 'BLEU 59.6 / 100',
       ),
       TargetLanguageOption(
         iso: 'fr',
         name: 'Français',
         nameEn: 'French',
-        qualityHint: 'BLEU 58.4 / 100',
       ),
     ]);
   }
 
-  // Portuguese: Romance→English only. The card does not publish a pt BLEU.
+  // Whisper task=translate → English only.
   if (src == 'pt') {
     return _sortedByName(const [
       TargetLanguageOption(
         iso: 'en',
         name: 'English',
         nameEn: 'English',
-      ),
-    ]);
-  }
-
-  // Arabic: direct ar→en (Tatoeba BLEU 49.4). French is the en→fr hop,
-  // so it does not wear the direct ar→fr score.
-  if (src == 'ar') {
-    return _sortedByName(const [
-      TargetLanguageOption(
-        iso: 'en',
-        name: 'English',
-        nameEn: 'English',
-        qualityHint: 'BLEU 49.4 / 100',
-      ),
-      TargetLanguageOption(
-        iso: 'fr',
-        name: 'Français',
-        nameEn: 'French',
       ),
     ]);
   }

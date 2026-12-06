@@ -20,8 +20,6 @@ void main() {
     test('Spanish source targets English and French', () {
       final targets = getAvailableTargetLanguages(sourceIso: 'es');
       expect(targets.map((t) => t.iso).toList(), ['en', 'fr']);
-      expect(targets.firstWhere((t) => t.iso == 'en').qualityHint, 'BLEU 59.6 / 100');
-      expect(targets.firstWhere((t) => t.iso == 'fr').qualityHint, 'BLEU 58.4 / 100');
       expect(preferredTargetIso(targets), 'fr');
     });
 
@@ -34,8 +32,6 @@ void main() {
     test('Arabic source targets English and French', () {
       final targets = getAvailableTargetLanguages(sourceIso: 'ar');
       expect(targets.map((t) => t.iso).toList(), ['en', 'fr']);
-      final english = targets.firstWhere((t) => t.iso == 'en');
-      expect(english.qualityHint, 'BLEU 49.4 / 100');
       expect(preferredTargetIso(targets), 'fr');
     });
 
