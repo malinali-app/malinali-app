@@ -58,14 +58,40 @@ app.*.map.json
 # Documentation files (optional - remove if you want to track them)
 # INTEGRATION_COMPLETE.md
 # TRANSLATION_DIRECTION_FIX.md
+# Project dependencies
 pubspec.lock
-macos/onnx_runtime
-malinali.dmg
-/doc_ai
+
+# Secrets & local credentials
+*secret*.txt
+aptabase.txt
+hf_download.txt
+/lib/secrets.dart
+
+# Local model weights, datasets & generated assets
+*.safetensors
+/assets/fr-pul/
+/assets/fra-ful/
 /assets/models/all-MiniLM-L6-v2.onnx
-pubspec.lock
-/BUILDME.md
 /assets/combined_src.txt
 /assets/combined_tgt.txt
-pubspec.lock
 assets/malinali.db
+/model_upload_files/
+/temp_model/
+/Xenova_opus-mt-fr-es/
+macos/onnx_runtime
+malinali.dmg
+
+# Local test audio fixtures
+/test/fixtures/audio/*.opus
+
+# Local tooling, caches & scratch files
+/.cache/
+/doc_ai/
+/tools/
+/Malinali_do_not_delete/
+/BUILDME.md
+hobbit.txt
+
+# Python
+__pycache__/
+.venv/

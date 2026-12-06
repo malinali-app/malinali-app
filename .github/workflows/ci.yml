@@ -1,0 +1,66 @@
+# GitHub Actions: analyze + minimum regression tests on main / PRs.
+# App store / device builds stay on Codemagic — trigger those manually outside this workflow.
+
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+    paths-ignore:
+      - '**.md'
+      - 'documentation/**'
+  pull_request:
+    branches: [main, master]
+    paths-ignore:
+      - '**.md'
+      - 'documentation/**'
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Analyze & regression tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: malinali-app
+
+    steps:
+      - name: Checkout malinali-app
+        uses: actions/checkout@v4
+        with:
+          path: malinali-app
+
+      # pubspec path: ../marian_flutter
+      - name: Checkout marian_flutter
+        uses: actions/checkout@v4
+        with:
+          repository: malinali-app/marian_flutter
+          path: marian_flutter
+          token: ${{ secrets.PERSONAL_ACCESS_TOKEN }}
+
+      - name: Configure git for private deps
+        working-directory: .
+        run: |
+          git config --global url."https://${{ secrets.PERSONAL_ACCESS_TOKEN }}@github.com/".insteadOf "https://github.com/"
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.44.8
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Analyze
+        run: flutter analyze
+
+      # Lean unit/widget suite only — skip root fixture/TDD scripts and integration_test
+      # (device builds stay on Codemagic).
+      - name: Run minimum regression tests
+        run: flutter test test/services test/widgets test/pages test/onnx_marian
