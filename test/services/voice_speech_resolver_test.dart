@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:malinali/services/supported_languages.dart';
 import 'package:malinali/services/translation_model_service.dart';
 import 'package:malinali/services/voice_preferences.dart';
 import 'package:malinali/services/voice_speech_resolver.dart';
@@ -6,21 +7,34 @@ import 'package:malinali/services/voice_speech_resolver.dart';
 void main() {
   const resolver = VoiceSpeechResolver();
 
-  test('defaults are Wolof → French with 250 Mo size', () {
-    expect(VoicePreferences.defaults.sourceIso, 'wo');
-    expect(VoicePreferences.defaults.targetIso, 'fr');
+  test('defaults are French → Wolof with quality Whisper size', () {
+    expect(VoicePreferences.defaults.sourceIso, 'fr');
+    expect(VoicePreferences.defaults.targetIso, 'wo');
     expect(VoicePreferences.defaults.whisperSize, VoiceWhisperSize.quality);
   });
 
-  test('Wolof to French uses wolof-small then wo→en then en→fr', () {
-    final plan = resolver.resolve(VoicePreferences.defaults);
+  test('legacy Wolof→French prefs migrate to French→Wolof', () {
+    final prefs = VoicePreferences.fromJson({
+      'sourceIso': 'wo',
+      'targetIso': 'fr',
+      'whisperSize': 'quality',
+    });
+    expect(prefs.sourceIso, 'fr');
+    expect(prefs.targetIso, 'wo');
+  });
+
+  test('Wolof to French cascade still resolves if forced (not offered in UI)', () {
+    final plan = resolver.resolve(
+      const VoicePreferences(
+        sourceIso: 'wo',
+        targetIso: 'fr',
+        whisperSize: VoiceWhisperSize.quality,
+      ),
+    );
     expect(plan.strategy, VoiceSpeechStrategy.transcribeThenMarianToEnglish);
     expect(plan.specialist?.id, 'wolof-small');
-    expect(plan.whisperLanguage, 'en');
-    expect(plan.translateToEnglish, isFalse);
-    expect(plan.sourceToEnglish?.modelId, 'malinali-app/traduction-wolof-en');
-    expect(plan.englishToTarget?.modelId, 'Xenova/opus-mt-en-fr');
-    expect(plan.genericModel.modelName, 'small');
+    expect(plan.sourceToEnglish?.modelId, 'malinali-app/traduction-wolof-en-onnx');
+    expect(plan.englishToTarget?.modelId, 'malinali-app/opus-mt-en-fr-onnx');
   });
 
   test('Yoruba to French uses the direct model and the Yoruba fine-tune', () {
@@ -64,10 +78,10 @@ void main() {
     expect(plan.strategy, VoiceSpeechStrategy.directTranslate);
     expect(plan.specialist?.id, 'wolof-small');
     expect(plan.whisperLanguage, 'en');
-    expect(plan.sourceToEnglish?.modelId, 'malinali-app/traduction-wolof-en');
+    expect(plan.sourceToEnglish?.modelId, 'malinali-app/traduction-wolof-en-onnx');
     expect(plan.englishToTarget, isNull);
     expect(plan.marianDownloads.map((m) => m.modelId), [
-      'malinali-app/traduction-wolof-en',
+      'malinali-app/traduction-wolof-en-onnx',
     ]);
   });
 
@@ -85,27 +99,202 @@ void main() {
     expect(plan.sourceToEnglish?.modelId, 'malinali-app/opus-mt-rw-fr');
   });
 
-  test('spoken language list is downloadable packs only', () {
+  test('spoken language list includes English, French, Spanish, Portuguese, Arabic, and Fon', () {
     final packs = voiceSpokenLanguagePacks();
     expect(packs.map((p) => p.id), [
       'generic-en',
       'generic-fr',
-      'swahili-small',
-      'yoruba-small',
-      'wolof-small',
+      'generic-es',
+      'generic-pt',
+      'generic-ar',
+      'fon-small',
     ]);
   });
 
-  test('pinned en→fr is first among voice English targets', () {
+  test('Arabic to English is Whisper translate, with no Marian model', () {
+    final plan = resolver.resolve(
+      const VoicePreferences(
+        sourceIso: 'ar',
+        targetIso: 'en',
+        whisperSize: VoiceWhisperSize.quality,
+      ),
+    );
+    expect(plan.strategy, VoiceSpeechStrategy.genericTranslate);
+    expect(plan.specialist, isNull);
+    expect(plan.needsGenericWhisper, isTrue);
+    expect(plan.whisperLanguage, 'ar');
+    expect(plan.translateToEnglish, isTrue);
+    expect(plan.sourceToEnglish, isNull);
+    expect(plan.englishToTarget, isNull);
+    expect(plan.marianDownloads, isEmpty);
+  });
+
+  test('Arabic to French is Whisper English then English→French Marian', () {
+    final plan = resolver.resolve(
+      const VoicePreferences(
+        sourceIso: 'ar',
+        targetIso: 'fr',
+        whisperSize: VoiceWhisperSize.quality,
+      ),
+    );
+    expect(plan.strategy, VoiceSpeechStrategy.genericTranslate);
+    expect(plan.specialist, isNull);
+    expect(plan.whisperLanguage, 'ar');
+    expect(plan.translateToEnglish, isTrue);
+    expect(plan.sourceToEnglish, isNull);
+    expect(plan.englishToTarget?.modelId, 'malinali-app/opus-mt-en-fr-onnx');
+  });
+
+  test('Spanish to English is Whisper translate, with no Marian model', () {
+    final plan = resolver.resolve(
+      const VoicePreferences(
+        sourceIso: 'es',
+        targetIso: 'en',
+        whisperSize: VoiceWhisperSize.quality,
+      ),
+    );
+    expect(plan.strategy, VoiceSpeechStrategy.genericTranslate);
+    expect(plan.specialist, isNull);
+    expect(plan.needsGenericWhisper, isTrue);
+    expect(plan.whisperLanguage, 'es');
+    expect(plan.translateToEnglish, isTrue);
+    expect(plan.sourceToEnglish, isNull);
+    expect(plan.englishToTarget, isNull);
+    expect(plan.marianDownloads, isEmpty);
+  });
+
+  test('Spanish to French is Whisper English then English→French Marian', () {
+    final plan = resolver.resolve(
+      const VoicePreferences(
+        sourceIso: 'es',
+        targetIso: 'fr',
+        whisperSize: VoiceWhisperSize.quality,
+      ),
+    );
+    expect(plan.strategy, VoiceSpeechStrategy.genericTranslate);
+    expect(plan.whisperLanguage, 'es');
+    expect(plan.translateToEnglish, isTrue);
+    expect(plan.sourceToEnglish, isNull);
+    expect(plan.englishToTarget?.modelId, 'malinali-app/opus-mt-en-fr-onnx');
+  });
+
+  test('Portuguese to English is Whisper translate, with no Marian model', () {
+    final plan = resolver.resolve(
+      const VoicePreferences(
+        sourceIso: 'pt',
+        targetIso: 'en',
+        whisperSize: VoiceWhisperSize.quality,
+      ),
+    );
+    expect(plan.strategy, VoiceSpeechStrategy.genericTranslate);
+    expect(plan.specialist, isNull);
+    expect(plan.needsGenericWhisper, isTrue);
+    expect(plan.whisperLanguage, 'pt');
+    expect(plan.translateToEnglish, isTrue);
+    expect(plan.sourceToEnglish, isNull);
+    expect(plan.englishToTarget, isNull);
+    expect(plan.marianDownloads, isEmpty);
+  });
+
+  test('Spanish and Portuguese prefs are not migrated away', () {
+    final spanish = VoicePreferences.fromJson({
+      'sourceIso': 'es',
+      'targetIso': 'fr',
+      'whisperSize': 'quality',
+    });
+    expect(spanish.sourceIso, 'es');
+    expect(spanish.targetIso, 'fr');
+    final portuguese = VoicePreferences.fromJson({
+      'sourceIso': 'pt',
+      'targetIso': 'en',
+      'whisperSize': 'quality',
+    });
+    expect(portuguese.sourceIso, 'pt');
+    expect(portuguese.targetIso, 'en');
+  });
+
+  test('Arabic prefs are not migrated away', () {
+    final prefs = VoicePreferences.fromJson({
+      'sourceIso': 'ar',
+      'targetIso': 'fr',
+      'whisperSize': 'quality',
+    });
+    expect(prefs.sourceIso, 'ar');
+    expect(prefs.targetIso, 'fr');
+  });
+
+  test('Fon → French uses frenchOutputFineTune with fr prompt', () {
+    final plan = resolver.resolve(
+      const VoicePreferences(
+        sourceIso: 'fon',
+        targetIso: 'fr',
+        whisperSize: VoiceWhisperSize.quality,
+      ),
+    );
+    expect(plan.strategy, VoiceSpeechStrategy.frenchOutputFineTune);
+    expect(plan.specialist?.id, 'fon-small');
+    expect(plan.whisperLanguage, 'fr');
+    expect(plan.translateToEnglish, isFalse);
+    expect(plan.specialist?.emitsFrench, isTrue);
+    expect(plan.marianDownloads, isEmpty);
+  });
+
+  test('Fon targets only French', () {
+    final targets = getAvailableTargetLanguages(sourceIso: 'fon');
+    expect(targets.map((t) => t.iso), ['fr']);
+  });
+
+  test('Fon prefs are not migrated away', () {
+    final prefs = VoicePreferences.fromJson({
+      'sourceIso': 'fon',
+      'targetIso': 'fr',
+      'whisperSize': 'quality',
+    });
+    expect(prefs.sourceIso, 'fon');
+    expect(prefs.targetIso, 'fr');
+  });
+
+  test('voice English targets are sorted alphabetically', () {
     final targets = voiceEnglishTargetModels();
-    expect(targets.first.modelId, 'Xenova/opus-mt-en-fr');
+    final names = targets
+        .map(
+          (m) => m.targetLang.name.isEmpty
+              ? m.targetLang.nameEn
+              : m.targetLang.name,
+        )
+        .map((n) => n.toLowerCase())
+        .toList();
+    expect(names, List<String>.from(names)..sort());
     expect(
-      targets.any((m) => m.modelId == 'malinali-app/traduction-en-wolof'),
+      targets.any((m) => m.modelId == 'malinali-app/traduction-en-wolof-onnx'),
       isTrue,
     );
   });
 
-  test('Wolof target uses English→Wolof candle fine-tune', () {
+  test('French to Wolof is Whisper translate then LocaleNLP eng_wolof', () {
+    final plan = resolver.resolve(
+      const VoicePreferences(
+        sourceIso: 'fr',
+        targetIso: 'wo',
+        whisperSize: VoiceWhisperSize.quality,
+      ),
+    );
+    expect(plan.strategy, VoiceSpeechStrategy.genericTranslate);
+    expect(plan.specialist, isNull);
+    expect(plan.whisperLanguage, 'fr');
+    expect(plan.translateToEnglish, isTrue);
+    expect(plan.sourceToEnglish, isNull);
+    expect(plan.englishToTarget?.modelId, 'malinali-app/traduction-en-wolof-onnx');
+    expect(
+      plan.englishToTarget?.sourcePrefix,
+      TranslationModelService.kEngWolofSourcePrefix,
+    );
+    expect(plan.marianDownloads.map((m) => m.modelId), [
+      'malinali-app/traduction-en-wolof-onnx',
+    ]);
+  });
+
+  test('Wolof target uses English→Wolof ONNX fine-tune', () {
     final plan = resolver.resolve(
       const VoicePreferences(
         sourceIso: 'yo',
@@ -113,7 +302,7 @@ void main() {
         whisperSize: VoiceWhisperSize.quality,
       ),
     );
-    expect(plan.englishToTarget?.modelId, 'malinali-app/traduction-en-wolof');
+    expect(plan.englishToTarget?.modelId, 'malinali-app/traduction-en-wolof-onnx');
     expect(
       plan.englishToTarget?.sourcePrefix,
       TranslationModelService.kEngWolofSourcePrefix,

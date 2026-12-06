@@ -1,5 +1,38 @@
 # Changelog
 
+## 1.3.1 - 21 octobre 2026
+- Arabic, Spanish, and Portuguese voice: generic Whisper `task=translate` to English (languages `ar`, `es`, `pt`). Further targets are Marian from that English text. Source-language Marian packs are not used (`opus-mt-ar-en`, `opus-mt-es-en`, `opus-mt-es-fr`, `opus-mt-ROMANCE-en`), and the Arabic ASR fine-tune is not on this path.
+- rework whatsapp vocal note sharing to avoid redownloading the model
+
+## 1.3.0 - 21 octobre 2026
+
+- include finetuned whisper on fon Fɔ̀ngbè -> french
+
+## 1.2.3 - 16 octobre 2026
+
+- french whisper translation for better result
+- wolof text to speech in spanish for trying it out
+
+## 1.2.2 - 14 octobre 2026
+
+- Voice French→English uses the standard pack [`malinali-app/opus-mt-fr-en-onnx`](https://huggingface.co/malinali-app/opus-mt-fr-en-onnx) (the tiny `opus-mt_tiny_fra-eng` hop is no longer used for speech, including the French→English→Wolof cascade). Written boot still uses the tiny pack.
+- sherpa onnx streaminig
+- speech to text using french and little hack to process wolof, ex: .replaceAll('x', 'r').replaceAll('X', 'R'); // Uvular fricative
+
+
+## 1.1.9 - 12 octobre 2026
+
+- feat: whisper onnx through sherpa_onnx
+  - Whisper ONNX generic packs via sherpa-onnx (not whisper.cpp):
+    [`malinali-app/whisper-tiny-onnx`](https://huggingface.co/malinali-app/whisper-tiny-onnx) (~103 Mo),
+    [`malinali-app/whisper-small-onnx`](https://huggingface.co/malinali-app/whisper-small-onnx) (~375 Mo)
+- feat: marianMT onnx through self-made package 
+  - No Candle at launch. Voice home downloads Whisper only; Marian ONNX loads on first turn
+  - Voice FR/EN/Wolof hops use ONNX ids (`opus-mt_tiny_fra-eng-onnx`, `opus-mt-en-fr-onnx`, `traduction-*-onnx`)
+  - Android NDK `libmarian_onnx.so` (ORT AAR). Candle stays for written catalog / BYO
+  - Windows/Android boot translator: [`malinali-app/opus-mt_tiny_fra-eng-onnx`](https://huggingface.co/malinali-app/opus-mt_tiny_fra-eng-onnx)
+  - MarianMT ONNX native adapter: later `decoder_with_past` steps do not send `encoder_hidden_states`; encoder KVs stay in the past map
+
 ## 1.1.5 & 1.1.6 - 3 octobre 2026
 
 - added aptabase

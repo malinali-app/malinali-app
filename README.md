@@ -1,21 +1,68 @@
 # Malinali
 
 Offline voice and text translation for African / low-resource languages
-(on-device Whisper + MarianMT via [`marian_flutter`](https://github.com/malinali-app/marian_flutter)).
+(on-device Whisper via [`sherpa_onnx`](https://pub.dev/packages/sherpa_onnx) + MarianMT via ONNX on Android/Windows; Candle [`marian_flutter`](https://github.com/malinali-app/marian_flutter) only for written catalog packs).
 
 ## Voice home
 
+The Wolof to french/english translation is terrible (same for source low resource language)
+The MarianMT model is actually decent, but the wording is so bad, so different that it goes astray.
+Only use English or French as source.
+
+
 The app opens on a WhatsApp-style **conversation** screen.
 
-1. First launch: pick spoken language (Wolof / Swahili / Yoruba), target language (English→X Marian, French pinned), and speech model size (**250 Mo** recommended, or 75 Mo).
+1. **First launch**: pick source language (**English**, **Français**, or **Wolof**), pick target language, and download the on-device model (with network check and wakelock during download).
 2. Hold the mic to record (slide left to cancel, slide up to lock). Cap 30 seconds.
-3. Speech reaches English by the best chain available for that language, then Marian translates English→target. Android TTS plays the result on tap.
+3. Speech is transcribed by Whisper, the Whisper model is released from RAM, and MarianMT translates to the target language. Android TTS plays the result on tap.
 
-Speech chain (first match wins, same ISO on both sides of a hop):
+### Voice translation pipeline & models
 
-1. Whisper fine-tune that emits English (none shipped yet; catalogue slot `emitsEnglish`).
-2. Whisper fine-tune that transcribes the source language **and** a Marian source→English pack (live today: Yoruba → `opus-mt-yo-en`; Wolof → [`malinali-app/traduction-wolof-en`](https://huggingface.co/malinali-app/traduction-wolof-en)).
-3. Generic multilingual Whisper (chosen size) with translate-to-English (Swahili lands here).
+All inference runs 100% on-device (Whisper STT unloads before MarianMT loads to prevent RAM exhaustion on phones).
+
+#### 1. Spoken languages (STT, sherpa-onnx int8)
+- **Arabic (`ar`), Spanish (`es`), Portuguese (`pt`), French (`fr`), English (`en`)**: [`malinali-app/whisper-small-onnx`](https://huggingface.co/malinali-app/whisper-small-onnx) (~375 Mo) or [`whisper-tiny-onnx`](https://huggingface.co/malinali-app/whisper-tiny-onnx) (~103 Mo). Arabic, Spanish, Portuguese, and French use Whisper `task=translate` prompted with that language, so the speech output is English. No source-language Marian model is used (`opus-mt-ar-en`, `opus-mt-es-en`, `opus-mt-es-fr`, and `opus-mt-ROMANCE-en` are not on this path). The Arabic ASR fine-tune is not used here either. A further target (French, Wolof, …) is MarianMT from that English text, for example [`malinali-app/opus-mt-en-fr-onnx`](https://huggingface.co/malinali-app/opus-mt-en-fr-onnx).
+- **Wolof (`wo`)**: [`malinali-app/whisper-small-wolof-onnx`](https://huggingface.co/malinali-app/whisper-small-wolof-onnx) (from `M9and2M/whisper-small-wolof`, prompted with `en` — Whisper has no `<|wo|>` token).
+- **Yoruba (`yo`)**: [`malinali-app/whisper-small-yoruba-onnx`](https://huggingface.co/malinali-app/whisper-small-yoruba-onnx) (from `LyngualLabs/whisper-small-yoruba`).
+
+#### 2. Translation paths (MarianMT)
+| Source | Target | Model / Strategy | BLEU / Quality |
+|--------|--------|------------------|----------------|
+| **Wolof (`wo`)** | **English (`en`)** | `malinali-app/traduction-wolof-en` (LocaleNLP fine-tune) | **BLEU 68.5** |
+| **Wolof (`wo`)** | **French (`fr`)** | **Cascade**: `wo → en` (`traduction-wolof-en`) then `en → fr` (`Xenova/opus-mt-en-fr`) | **BLEU ~28–35** (no direct `wo→fr` Marian model exists) |
+| **French (`fr`)** | **English (`en`)** | Voice: generic Whisper `task=translate` (language `fr`). Written translation still uses [`malinali-app/opus-mt-fr-en-onnx`](https://huggingface.co/malinali-app/opus-mt-fr-en-onnx). | Whisper translate |
+| **French (`fr`)** | **Wolof (`wo`)** | Voice: Whisper `task=translate` to English, then `en → wo` (`traduction-en-wolof` / [`LocaleNLP/eng_wolof`](https://huggingface.co/LocaleNLP/eng_wolof), prefix `>>wol<< `) | EN→WO **BLEU 76.1** (direct `traduction-fr-wolof` is BLEU 9.3, not used) |
+| **French (`fr`)** | **African languages** | Helsinki bilaterals with **BLEU ≥ 30** (e.g. Lingála `opus-mt-fr-ln` BLEU 30.5) | BLEU ≥ 30 |
+| **Arabic (`ar`)** | **English (`en`)** | Generic Whisper `task=translate`, language `ar` | Whisper translate |
+| **Arabic (`ar`)** | **French (`fr`)** | Whisper → English, then [`malinali-app/opus-mt-en-fr-onnx`](https://huggingface.co/malinali-app/opus-mt-en-fr-onnx) | en→fr Marian |
+| **Spanish (`es`)** | **English (`en`)** | Generic Whisper `task=translate`, language `es` | Whisper translate |
+| **Spanish (`es`)** | **French (`fr`)** | Whisper → English, then [`malinali-app/opus-mt-en-fr-onnx`](https://huggingface.co/malinali-app/opus-mt-en-fr-onnx) | en→fr Marian |
+| **Portuguese (`pt`)** | **English (`en`)** | Generic Whisper `task=translate`, language `pt` | Whisper translate |
+| **English (`en`)** | **French (`fr`)** | `Xenova/opus-mt-en-fr` | BLEU ~43.0 |
+| **English (`en`)** | **Wolof (`wo`)** | `malinali-app/traduction-en-wolof` (prefix `>>wol<< `) | **BLEU 76.1** |
+| **English (`en`)** | **African languages** | Helsinki bilaterals with **BLEU ≥ 30** (Igbo 39.5, Twi 38.2, Ewe 38.2, Shona 38.0, Lingála 36.7, Hausa 34.1, Kinyarwanda 33.3, Nyanja 31.4, Ganda 30.4) | BLEU ≥ 30 |
+
+#### Testing / benchmarking Wolof → French BLEU score
+Because Helsinki-NLP never released an `opus-mt-wo-fr` pair, the app bridges Wolof through English to French.
+To compute sacreBLEU on test sets (e.g. FLEURS `google/fleurs` split `wo_sn`):
+
+```python
+import sacrebleu, torch
+from transformers import AutoTokenizer, AutoModelForSeq2SeqLM
+
+# 1. wo -> en
+tok_wo = AutoTokenizer.from_pretrained("malinali-app/traduction-wolof-en")
+mt_wo = AutoModelForSeq2SeqLM.from_pretrained("malinali-app/traduction-wolof-en")
+# 2. en -> fr
+tok_fr = AutoTokenizer.from_pretrained("Helsinki-NLP/opus-mt-en-fr")
+mt_fr = AutoModelForSeq2SeqLM.from_pretrained("Helsinki-NLP/opus-mt-en-fr")
+
+def wo_to_fr(sentences: list[str]) -> list[str]:
+    en = tok_wo.batch_decode(mt_wo.generate(**tok_wo(sentences, return_tensors="pt", padding=True)), skip_special_tokens=True)
+    return tok_fr.batch_decode(mt_fr.generate(**tok_fr(en, return_tensors="pt", padding=True)), skip_special_tokens=True)
+
+# bleuscore = sacrebleu.corpus_bleu(wo_to_fr(wolof_test_sentences), [french_references])
+```
 
 Advanced modes live under Paramètres (no bottom bar):
 
@@ -77,10 +124,10 @@ Catalogue size: **~110+ bilateral pairs**, **~40 languages** (varies with HF dis
 
 ## Runtime models
 
-- **Voice boot**: no Marian download until the voice pair or Traduction écrite needs one. Voice defaults Wolof→French: Whisper [`M9and2M/whisper-small-wolof`](https://huggingface.co/M9and2M/whisper-small-wolof) as [`malinali-app/whisper-small-wolof-ggml`](https://huggingface.co/malinali-app/whisper-small-wolof-ggml) (q8, ~252 Mo, prompted with English — Whisper has no `<|wo|>` token), then `malinali-app/traduction-wolof-en`, then `Xenova/opus-mt-en-fr`.
+- **Voice boot**: no Marian download until the voice pair or Traduction écrite needs one. Voice defaults Wolof→French: Whisper [`M9and2M/whisper-small-wolof`](https://huggingface.co/M9and2M/whisper-small-wolof) as [`malinali-app/whisper-small-wolof-onnx`](https://huggingface.co/malinali-app/whisper-small-wolof-onnx) (sherpa-onnx int8, prompted with English — Whisper has no `<|wo|>` token), then `malinali-app/traduction-wolof-en`, then `Xenova/opus-mt-en-fr`.
 - **Written last model**: restored from `last_selected_model.json` when opening Traduction écrite; otherwise tiny Helsinki FR→EN.
 - **French → Pulaar**: select in translation settings; downloads `flutter-painter/french-fula`.
-- **French → Wolof**: select in translation settings; downloads `malinali-app/traduction-fr-wolof` (Candle pack of [`makhtar7186/traduction_fr_wolof`](https://huggingface.co/makhtar7186/traduction_fr_wolof)). Tokenizer is the unchanged opus-mt-fr-en SentencePiece pair, converted to `tokenizer-enc.json` / `tokenizer-dec.json`. Republish with `python tools/publish_model_hf/publish_fr_wolof.py` (root `model.safetensors` only, not the training checkpoints).
+- **French → Wolof** (voice / auto): same English-bridge pattern as Wolof→French. Transcribe French, Marian [`malinali-app/opus-mt-fr-en-onnx`](https://huggingface.co/malinali-app/opus-mt-fr-en-onnx) (standard `opus-mt-fr-en`, not the tiny pack), then `malinali-app/traduction-en-wolof` (Candle pack of [`LocaleNLP/eng_wolof`](https://huggingface.co/LocaleNLP/eng_wolof), prefix `>>wol<< `). The direct pack `malinali-app/traduction-fr-wolof` (BLEU 9.3, [`makhtar7186/traduction_fr_wolof`](https://huggingface.co/makhtar7186/traduction_fr_wolof)) remains in the written catalogue but is not the voice route.
 - **English → Wolof**: select in translation settings or as a voice target; downloads `malinali-app/traduction-en-wolof` (Candle pack of [`LocaleNLP/eng_wolof`](https://huggingface.co/LocaleNLP/eng_wolof)). Same convert path as the African Helsinki packs, plus a required `>>wol<< ` source prefix (`sourcePrefix` on the catalogue card). Republish with `python tools/publish_model_hf/publish_eng_wolof.py` (`--convert-only` to skip weights / upload).
 - **Wolof → English**: voice source Wolof downloads `malinali-app/traduction-wolof-en` (Candle pack of [`LocaleNLP/localenlp-wol-eng-0.03`](https://huggingface.co/LocaleNLP/localenlp-wol-eng-0.03), fine-tune of opus-mt-mul-en; BLEU 68.5). No source prefix (`>>wol<<` is not in the vocab). Whisper `wolof-small` transcribes, then this pack translates to English. Republish with `python tools/publish_model_hf/publish_wol_eng.py`.
 - **African Helsinki bilaterals**: listed in Traduction écrite settings; OPUS BLEU as `xx.x / 100` (tap opens the BLEU paper).

@@ -1,18 +1,17 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:intl/locale.dart';
 import 'package:languages_dart/languages_dart.dart';
 import 'package:malinali/services/african_helsinki_models.dart';
 import 'package:malinali/services/translation_model_service.dart';
 import 'package:malinali/services/whisper_specialist_models.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
-import 'package:whisper_ggml/whisper_ggml.dart';
-
 /// Generic multilingual Whisper size offered at first launch (no brand name).
 enum VoiceWhisperSize {
-  compact(WhisperModel.tiny, 'environ 75 Mo'),
-  quality(WhisperModel.small, 'environ 250 Mo');
+  compact(WhisperModel.tiny, 'environ 103 Mo'),
+  quality(WhisperModel.small, 'environ 375 Mo');
 
   const VoiceWhisperSize(this.model, this.sizeHintFr);
 
@@ -30,6 +29,7 @@ class VoicePreferences {
     required this.whisperSize,
     this.appLanguageIso,
     this.targetLanguages = const ['en', 'fr'],
+    this.useFastSttForEnFr = false,
   });
 
   final String sourceIso;
@@ -37,14 +37,22 @@ class VoicePreferences {
   final VoiceWhisperSize whisperSize;
   final String? appLanguageIso;
   final List<String> targetLanguages;
+  final bool useFastSttForEnFr;
 
+  /// Voice sources we stand behind: FR/EN speech → Wolof (and other high-BLEU
+  /// targets), Fon speech → French, and Arabic, Spanish, or Portuguese speech
+  /// translated to English by Whisper, then Marian from that English text.
   static const defaults = VoicePreferences(
-    sourceIso: 'wo',
-    targetIso: 'fr',
+    sourceIso: 'fr',
+    targetIso: 'wo',
     whisperSize: VoiceWhisperSize.quality,
     appLanguageIso: 'fr',
     targetLanguages: ['en', 'fr'],
+    useFastSttForEnFr: true,
   );
+
+  /// Spoken-language ISOs offered in voice setup / pair pickers.
+  static const allowedVoiceSourceIsos = {'en', 'fr', 'fon', 'ar', 'es', 'pt'};
 
   Map<String, dynamic> toJson() => {
         'sourceIso': sourceIso,
@@ -52,6 +60,7 @@ class VoicePreferences {
         'whisperSize': whisperSize.preferenceKey,
         'appLanguageIso': appLanguageIso,
         'targetLanguages': targetLanguages,
+        'useFastSttForEnFr': useFastSttForEnFr,
       };
 
   static VoicePreferences fromJson(Map<String, dynamic> json) {
@@ -60,15 +69,30 @@ class VoicePreferences {
       (s) => s.preferenceKey == sizeKey,
       orElse: () => VoiceWhisperSize.quality,
     );
+    var sourceIso = (json['sourceIso'] as String? ?? defaults.sourceIso)
+        .toLowerCase();
+    var targetIso = (json['targetIso'] as String? ?? defaults.targetIso)
+        .toLowerCase();
+    // Migrate retired low-resource voice sources (e.g. wo→fr → fr→wo).
+    if (!allowedVoiceSourceIsos.contains(sourceIso)) {
+      if (sourceIso == 'wo' && (targetIso == 'en' || targetIso == 'fr')) {
+        sourceIso = targetIso;
+        targetIso = 'wo';
+      } else {
+        sourceIso = defaults.sourceIso;
+        targetIso = defaults.targetIso;
+      }
+    }
     return VoicePreferences(
-      sourceIso: (json['sourceIso'] as String? ?? 'wo').toLowerCase(),
-      targetIso: (json['targetIso'] as String? ?? 'fr').toLowerCase(),
+      sourceIso: sourceIso,
+      targetIso: targetIso,
       whisperSize: size,
       appLanguageIso: json['appLanguageIso'] as String?,
       targetLanguages: (json['targetLanguages'] as List<dynamic>?)
               ?.map((e) => e.toString())
               .toList() ??
           ['en', 'fr'],
+      useFastSttForEnFr: json['useFastSttForEnFr'] as bool? ?? true,
     );
   }
 
@@ -78,6 +102,7 @@ class VoicePreferences {
     VoiceWhisperSize? whisperSize,
     String? appLanguageIso,
     List<String>? targetLanguages,
+    bool? useFastSttForEnFr,
   }) {
     return VoicePreferences(
       sourceIso: sourceIso ?? this.sourceIso,
@@ -85,13 +110,19 @@ class VoicePreferences {
       whisperSize: whisperSize ?? this.whisperSize,
       appLanguageIso: appLanguageIso ?? this.appLanguageIso,
       targetLanguages: targetLanguages ?? this.targetLanguages,
+      useFastSttForEnFr: useFastSttForEnFr ?? this.useFastSttForEnFr,
     );
   }
 }
 
-/// Spoken languages offered on the voice home (downloadable specialist ISOs).
+/// Spoken languages offered on the voice home.
+///
+/// FR/ES/PT/AR use the generic multilingual Whisper with task=translate
+/// (output is English). English is transcribed. Fon uses the Fo→FR
+/// specialist. The Arabic ASR fine-tune is not on this path.
 List<WhisperSpecialistPack> voiceSpokenLanguagePacks() {
-  final out = <WhisperSpecialistPack>[
+  final fon = whisperSpecialistById('fon-small');
+  return [
     const WhisperSpecialistPack(
       id: 'generic-en',
       labelFr: 'Anglais',
@@ -100,7 +131,7 @@ List<WhisperSpecialistPack> voiceSpokenLanguagePacks() {
       downloadSizeHint: 'Modèle de base',
       hasMarianOutbound: true,
       upstreamRepo: 'openai/whisper',
-      ggmlUrl: 'builtin',
+      builtin: true,
     ),
     const WhisperSpecialistPack(
       id: 'generic-fr',
@@ -110,16 +141,53 @@ List<WhisperSpecialistPack> voiceSpokenLanguagePacks() {
       downloadSizeHint: 'Modèle de base',
       hasMarianOutbound: true,
       upstreamRepo: 'openai/whisper',
-      ggmlUrl: 'builtin',
+      builtin: true,
     ),
+    const WhisperSpecialistPack(
+      id: 'generic-es',
+      labelFr: 'Espagnol (générique)',
+      iso: 'es',
+      whisperLang: 'es',
+      downloadSizeHint: 'Modèle de base',
+      hasMarianOutbound: true,
+      upstreamRepo: 'openai/whisper',
+      builtin: true,
+    ),
+    const WhisperSpecialistPack(
+      id: 'generic-pt',
+      labelFr: 'Portugais (générique)',
+      iso: 'pt',
+      whisperLang: 'pt',
+      downloadSizeHint: 'Modèle de base',
+      hasMarianOutbound: true,
+      upstreamRepo: 'openai/whisper',
+      builtin: true,
+    ),
+    const WhisperSpecialistPack(
+      id: 'generic-ar',
+      labelFr: 'Arabe (générique)',
+      iso: 'ar',
+      whisperLang: 'ar',
+      downloadSizeHint: 'Modèle de base',
+      hasMarianOutbound: true,
+      upstreamRepo: 'openai/whisper',
+      builtin: true,
+    ),
+    if (fon != null && fon.isDownloadable) fon,
   ];
-  out.addAll(kWhisperSpecialistPacks.where((p) => p.isDownloadable));
-  return out;
 }
+
+/// languages_dart leaves the Portuguese native name empty.
+final Language kPortuguese = Language(
+  LocaleIntl(Locale.fromSubtags(languageCode: 'pt')),
+  'Portuguese',
+  'Português',
+);
 
 /// Display language for a voice source ISO.
 Language? voiceLanguageByIso(String iso) {
   final code = iso.toLowerCase();
+  if (code == 'pt') return kPortuguese;
   final fromSpecialist = languageForWhisperIso(code);
   if (fromSpecialist != null) return fromSpecialist;
   try {
@@ -131,12 +199,54 @@ Language? voiceLanguageByIso(String iso) {
   }
 }
 
+/// Voice hops: ONNX twin of a Candle / Xenova pack when we have one.
+TranslationModel voiceOnnxHop(TranslationModel model) {
+  const twins = <String, String>{
+    'Xenova/opus-mt-en-fr': 'malinali-app/opus-mt-en-fr-onnx',
+    'Helsinki-NLP/opus-mt-en-fr': 'malinali-app/opus-mt-en-fr-onnx',
+    // Standard Helsinki FR→EN. The tiny pack is too weak for voice,
+    // especially the French → English → Wolof cascade.
+    'Xenova/opus-mt-fr-en': 'malinali-app/opus-mt-fr-en-onnx',
+    'Helsinki-NLP/opus-mt-fr-en': 'malinali-app/opus-mt-fr-en-onnx',
+    'Helsinki-NLP/opus-mt_tiny_fra-eng': 'malinali-app/opus-mt-fr-en-onnx',
+    'malinali-app/opus-mt_tiny_fra-eng-onnx': 'malinali-app/opus-mt-fr-en-onnx',
+    'malinali-app/traduction-wolof-en':
+        'malinali-app/traduction-wolof-en-onnx',
+    'malinali-app/traduction-en-wolof':
+        'malinali-app/traduction-en-wolof-onnx',
+  };
+  final onnxId = twins[model.modelId];
+  if (onnxId == null) return model;
+  return TranslationModel(
+    sourceLang: model.sourceLang,
+    targetLang: model.targetLang,
+    modelId: onnxId,
+    downloadSizeHint: onnxId.contains('tiny') ? '~35 Mo' : '~140 Mo',
+    qualityHint: model.qualityHint,
+    sourcePrefix: model.sourcePrefix,
+  );
+}
+
 /// Pinned English → French Marian pack (not in the African catalogue).
-final TranslationModel kPinnedEnFrModel = TranslationModel(
-  sourceLang: Languages.english,
-  targetLang: Languages.french,
-  modelId: 'Xenova/opus-mt-en-fr',
-  downloadSizeHint: '~75–150 Mo',
+final TranslationModel kPinnedEnFrModel = voiceOnnxHop(
+  TranslationModel(
+    sourceLang: Languages.english,
+    targetLang: Languages.french,
+    modelId: 'Xenova/opus-mt-en-fr',
+    downloadSizeHint: '~75–150 Mo',
+  ),
+);
+
+/// Pinned French → English hop for written translation and cascades that
+/// still need a French text model. Voice FR/AR/ES/PT → English is Whisper
+/// task=translate, not this pack.
+final TranslationModel kPinnedFrEnModel = voiceOnnxHop(
+  TranslationModel(
+    sourceLang: Languages.french,
+    targetLang: Languages.english,
+    modelId: 'Xenova/opus-mt-fr-en',
+    downloadSizeHint: '~75–150 Mo',
+  ),
 );
 
 /// Raw English target (no further Marian translation after speech → English).
@@ -169,16 +279,14 @@ List<TranslationModel> voiceEnglishTargetModels() {
     if (model.sourceLang.localeIntl.locale.languageCode.toLowerCase() != 'en') {
       continue;
     }
-    if (out.any((m) => m.modelId == model.modelId)) continue;
-    out.add(model);
+    final hop = voiceOnnxHop(model);
+    if (out.any((m) => m.modelId == hop.modelId)) continue;
+    out.add(hop);
   }
-  // Stable order: French first, then alpha by display name.
   out.sort((a, b) {
-    final aFr = a.targetLang.localeIntl.locale.languageCode == 'fr';
-    final bFr = b.targetLang.localeIntl.locale.languageCode == 'fr';
-    if (aFr && !bFr) return -1;
-    if (!aFr && bFr) return 1;
-    return _languageLabel(a.targetLang).compareTo(_languageLabel(b.targetLang));
+    return _languageLabel(a.targetLang).toLowerCase().compareTo(
+          _languageLabel(b.targetLang).toLowerCase(),
+        );
   });
   return out;
 }
@@ -194,6 +302,7 @@ TranslationModel? curatedMarianForPair({
   final src = sourceIso.toLowerCase();
   final tgt = targetIso.toLowerCase();
   if (src == 'en' && tgt == 'fr') return kPinnedEnFrModel;
+  if (src == 'fr' && tgt == 'en') return kPinnedFrEnModel;
   for (final pair in kAfricanHelsinkiOpusPairs) {
     if (pair.sourceIso == src && pair.targetIso == tgt) {
       final source = voiceLanguageByIso(pair.sourceIso);
@@ -211,7 +320,11 @@ TranslationModel? curatedMarianForPair({
   for (final model in TranslationModelService.candleFineTunes) {
     final mSrc = model.sourceLang.localeIntl.locale.languageCode.toLowerCase();
     final mTgt = model.targetLang.localeIntl.locale.languageCode.toLowerCase();
-    if (mSrc == src && mTgt == tgt) return model;
+    if (mSrc == src && mTgt == tgt) {
+      // Direct FR→WO is BLEU 9.3; voice/auto routing uses FR→EN→WO instead.
+      if (model.modelId == 'malinali-app/traduction-fr-wolof') continue;
+      return voiceOnnxHop(model);
+    }
   }
   return null;
 }

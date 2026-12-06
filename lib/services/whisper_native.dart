@@ -1,332 +1,404 @@
 import 'dart:async';
-import 'dart:convert';
-import 'dart:ffi';
 import 'dart:io';
 import 'dart:isolate';
 import 'dart:typed_data';
 
-import 'package:ffi/ffi.dart';
+import 'package:sherpa_onnx/sherpa_onnx.dart' as sherpa_onnx;
 
-/// Live session and one-shot calls into whisper_ggml.
-///
-/// On Windows, `package:ffi`'s `malloc.free` is `CoTaskMemFree`, but the
-/// plugin returns buffers from the C runtime `malloc`. Freeing those with
-/// `CoTaskMemFree` aborts the process. Responses are released with
-/// `ucrtbase!free` instead. Buffers this file allocates still use Dart's
-/// allocator, so those go through `malloc.free`.
-typedef _StreamStartNative = Pointer<Utf8> Function(Pointer<Utf8> body);
-typedef _StreamFeedNative = Pointer<Utf8> Function(
-  Pointer<Float> pcm,
-  Int32 nSamples,
-);
-typedef _StreamFeedDart = Pointer<Utf8> Function(Pointer<Float> pcm, int n);
-typedef _StreamStopNative = Pointer<Utf8> Function();
-typedef _RequestNative = Pointer<Utf8> Function(Pointer<Utf8> body);
-typedef _CFreeNative = Void Function(Pointer<Void>);
-typedef _CFreeDart = void Function(Pointer<Void>);
-
-DynamicLibrary openWhisperLibrary() {
-  if (Platform.isAndroid) {
-    return DynamicLibrary.open('libwhisper.so');
-  } else if (Platform.isWindows) {
-    return DynamicLibrary.open('whisper_ggml.dll');
-  } else if (Platform.isLinux) {
-    return DynamicLibrary.open('libwhisper_ggml.so');
-  }
-  return DynamicLibrary.process();
+void _ensureBindings() {
+  sherpa_onnx.initBindings();
 }
 
-final _CFreeDart? _windowsCrtFree = () {
-  if (!Platform.isWindows) return null;
-  // Prefer the debug CRT if we are in a debug build, to match the plugin.
-  // We check multiple names because the CRT version can vary by toolchain.
-  for (final name in [
-    'ucrtbased.dll',
-    'ucrtbase.dll',
-    'msvcr120.dll',
-    'msvcr110.dll',
-    'msvcrt.dll'
-  ]) {
-    try {
-      final lib = DynamicLibrary.open(name);
-      final freePtr = lib.lookup<NativeFunction<_CFreeNative>>('free');
-      print('WhisperNative: Found free() in $name');
-      return freePtr.asFunction<_CFreeDart>();
-    } catch (_) {}
-  }
-  print('WhisperNative: WARNING - Could not find C runtime free() on Windows. Memory leaks may occur to avoid crashes.');
-  return null;
-}();
-
-void freeNativeResponse(Pointer<Utf8> response) {
-  if (response.address == 0) return;
-  final crtFree = _windowsCrtFree;
-  if (crtFree != null) {
-    crtFree(response.cast());
-    return;
-  }
-  if (!Platform.isWindows) {
-    malloc.free(response);
-  }
-  // On Windows, if we didn't find the CRT free, we LEAK the memory instead
-  // of calling CoTaskMemFree which would abort the process.
-  // The strings are small JSONs, so the leak is slow.
+/// Final recognizer text, or the last partial when the engine returns nothing.
+String preferSpokenTranscript(String finalText, String? partial) {
+  final spoken = finalText.trim();
+  if (spoken.isNotEmpty) return spoken;
+  return partial?.trim() ?? '';
 }
 
-Map<String, dynamic> decodeNativeJson(Pointer<Utf8> response) {
-  if (response.address == 0) {
-    return {'@type': 'error', 'message': 'Native library returned null'};
-  }
-  final Map<String, dynamic> result =
-      json.decode(response.toDartString()) as Map<String, dynamic>;
-  freeNativeResponse(response);
-  return result;
+class WhisperOnnxPaths {
+  const WhisperOnnxPaths({
+    required this.encoder,
+    required this.decoder,
+    required this.tokens,
+    this.modelType = 'whisper',
+    this.joiner,
+    this.sherpaModelType = '',
+  });
+
+  final String encoder;
+  final String decoder;
+  final String tokens;
+  final String modelType;
+  final String? joiner;
+
+  /// sherpa-onnx online model family, e.g. `zipformer2`. Empty means auto.
+  final String sherpaModelType;
+
+  bool get isOnline => modelType == 'transducer';
 }
 
-/// Drop a model parked by `keep_model_loaded`.
-Future<void> whisperReleaseModel() {
+/// One-shot sherpa-onnx decode of a 16 kHz WAV.
+Future<Map<String, dynamic>> sherpaTranscribeWav({
+  required String wavPath,
+  required WhisperOnnxPaths model,
+  String language = 'auto',
+  bool translate = false,
+  int? threads,
+}) {
+  final nThreads = threads ?? (Platform.isAndroid || Platform.isIOS ? 2 : 4);
+  final lang = language.trim().toLowerCase();
+  final encoder = model.encoder;
+  final decoder = model.decoder;
+  final tokens = model.tokens;
+  final modelType = model.modelType;
+  final joiner = model.joiner;
+
   return Isolate.run(() {
-    final DynamicLibrary lib = openWhisperLibrary();
-    final request = lib.lookupFunction<_RequestNative, _RequestNative>(
-      'request',
+    _ensureBindings();
+
+    final modelConfig = _offlineModelConfig(
+      tokens: tokens,
+      numThreads: nThreads,
+      modelType: modelType,
+      encoder: encoder,
+      decoder: decoder,
+      joiner: joiner,
+      language: lang,
+      translate: translate,
     );
-    final Pointer<Utf8> ptr = json.encode({
-      '@type': 'releaseModel',
-    }).toNativeUtf8();
+
+    final config = sherpa_onnx.OfflineRecognizerConfig(model: modelConfig);
+    final recognizer = sherpa_onnx.OfflineRecognizer(config);
     try {
-      decodeNativeJson(request(ptr));
+      final wave = sherpa_onnx.readWave(wavPath);
+      final stream = recognizer.createStream();
+      try {
+        stream.acceptWaveform(
+          samples: wave.samples,
+          sampleRate: wave.sampleRate,
+        );
+        recognizer.decode(stream);
+        final text = recognizer.getResult(stream).text;
+        return {'@type': 'ok', 'text': text};
+      } finally {
+        stream.free();
+      }
+    } catch (e) {
+      return {'@type': 'error', 'message': e.toString()};
     } finally {
-      malloc.free(ptr);
+      recognizer.free();
     }
   });
 }
 
-/// One-shot `getTextFromWavFile` against an already decoded 16 kHz mono WAV.
+/// Alias for backward compatibility
 Future<Map<String, dynamic>> whisperTranscribeWav({
   required String wavPath,
-  required String modelPath,
+  required WhisperOnnxPaths model,
   String language = 'auto',
-  bool translate = true,
-}) {
-  final body = json.encode({
-    '@type': 'getTextFromWavFile',
-    'audio': wavPath,
-    'model': modelPath,
-    'is_translate': translate,
-    'threads': 4,
-    'is_verbose': false,
-    'language': language,
-    'is_special_tokens': false,
-    'is_no_timestamps': true,
-    'split_on_word': false,
-    'diarize': false,
-    'no_context': true,
-    'suppress_non_speech_tokens': true,
-    'keep_model_loaded': true,
-  });
-  return Isolate.run(() {
-    final DynamicLibrary lib = openWhisperLibrary();
-    final request = lib.lookupFunction<_RequestNative, _RequestNative>(
-      'request',
-    );
-    final Pointer<Utf8> ptr = body.toNativeUtf8();
-    try {
-      return decodeNativeJson(request(ptr));
-    } finally {
-      malloc.free(ptr);
-    }
-  });
+  bool translate = false,
+  int? threads,
+}) => sherpaTranscribeWav(
+  wavPath: wavPath,
+  model: model,
+  language: language,
+  translate: translate,
+  threads: threads,
+);
+
+/// Abstract base for live sessions (Offline/Whisper vs Online/Icefall).
+abstract class SherpaLiveSession {
+  Stream<String> get partials;
+  void feed(Uint8List pcm16Bytes);
+  Future<String> stop();
+  Future<void> dispose();
+  void setSink(IOSink? sink);
 }
 
-/// A running live transcription session.
-class MalinaliWhisperLiveSession {
-  MalinaliWhisperLiveSession._(this._worker, this._toWorker, this._partials);
+/// Offline Whisper over buffered PCM16 (live mic → one decode on stop).
+class MalinaliWhisperLiveSession implements SherpaLiveSession {
+  MalinaliWhisperLiveSession._(
+    this._samples,
+    this._model,
+    this._language,
+    this._translate,
+  );
 
-  final Isolate _worker;
-  final SendPort _toWorker;
-  final StreamController<String> _partials;
-  final Completer<String> _final = Completer<String>();
+  final List<int> _samples;
+  final WhisperOnnxPaths _model;
+  final String _language;
+  final bool _translate;
   bool _stopped = false;
+  final StreamController<String> _partials =
+      StreamController<String>.broadcast();
+  final Completer<String> _final = Completer<String>();
+  IOSink? _sink;
 
+  @override
   Stream<String> get partials => _partials.stream;
 
+  @override
+  void setSink(IOSink? sink) => _sink = sink;
+
+  @override
   void feed(Uint8List pcm16Bytes) {
     if (_stopped) return;
-    _toWorker.send(['feed', pcm16Bytes]);
+    _samples.addAll(pcm16Bytes);
+    _sink?.add(pcm16Bytes);
   }
 
-  Future<String> stop() {
-    if (!_stopped) {
-      _stopped = true;
-      _toWorker.send(const ['stop']);
+  @override
+  Future<String> stop() async {
+    if (_stopped) return _final.future;
+    _stopped = true;
+    await _sink?.close();
+    _sink = null;
+    try {
+      final floats = _pcm16ToFloat(_samples);
+      final encoder = _model.encoder;
+      final decoder = _model.decoder;
+      final tokens = _model.tokens;
+      final lang = _language.trim().toLowerCase();
+      final translate = _translate;
+      final modelType = _model.modelType;
+      final joiner = _model.joiner;
+
+      final text = await Isolate.run(() {
+        _ensureBindings();
+
+        final modelConfig = _offlineModelConfig(
+          tokens: tokens,
+          numThreads: 2,
+          modelType: modelType,
+          encoder: encoder,
+          decoder: decoder,
+          joiner: joiner,
+          language: lang,
+          translate: translate,
+        );
+
+        final config = sherpa_onnx.OfflineRecognizerConfig(model: modelConfig);
+        final recognizer = sherpa_onnx.OfflineRecognizer(config);
+        try {
+          final stream = recognizer.createStream();
+          try {
+            stream.acceptWaveform(samples: floats, sampleRate: 16000);
+            recognizer.decode(stream);
+            return recognizer.getResult(stream).text;
+          } finally {
+            stream.free();
+          }
+        } finally {
+          recognizer.free();
+        }
+      });
+      final spoken = text.trim();
+      if (!_partials.isClosed) {
+        if (spoken.isNotEmpty) _partials.add(spoken);
+        await _partials.close();
+      }
+      _final.complete(spoken);
+    } catch (e) {
+      if (!_partials.isClosed) {
+        _partials.addError(e);
+        await _partials.close();
+      }
+      if (!_final.isCompleted) _final.complete('');
     }
     return _final.future;
   }
-}
 
-Future<MalinaliWhisperLiveSession> startMalinaliWhisperLiveSession({
-  required String modelPath,
-  String lang = 'auto',
-  bool translate = true,
-  bool suppressNonSpeechTokens = true,
-  bool keepModelLoaded = true,
-  int threads = 4,
-}) async {
-  final ReceivePort fromWorker = ReceivePort();
-  final Isolate worker = await Isolate.spawn(_liveWorker, fromWorker.sendPort);
-
-  final StreamController<String> partials = StreamController<String>();
-  final Completer<SendPort> ready = Completer<SendPort>();
-  final Completer<void> started = Completer<void>();
-  late final MalinaliWhisperLiveSession session;
-  String lastText = '';
-
-  fromWorker.listen((dynamic message) {
-    final List<dynamic> msg = message as List<dynamic>;
-    switch (msg[0] as String) {
-      case 'ready':
-        ready.complete(msg[1] as SendPort);
-      case 'started':
-        started.complete();
-      case 'partial':
-        lastText = msg[1] as String;
-        if (!partials.isClosed) partials.add(lastText);
-      case 'final':
-        if (!partials.isClosed) partials.close();
-        session._final.complete(msg[1] as String);
-        fromWorker.close();
-        session._worker.kill();
-      case 'error':
-        final error = Exception(msg[1] as String);
-        if (!started.isCompleted) {
-          started.completeError(error);
-        } else if (!session._final.isCompleted) {
-          if (!partials.isClosed) {
-            partials
-              ..addError(error)
-              ..close();
-          }
-          session._final.complete(lastText);
-          fromWorker.close();
-          session._worker.kill();
-        }
-    }
-  });
-
-  final SendPort toWorker = await ready.future;
-  session = MalinaliWhisperLiveSession._(worker, toWorker, partials);
-  toWorker.send([
-    'start',
-    json.encode({
-      'model': modelPath,
-      'language': lang,
-      'is_translate': translate,
-      'threads': threads,
-      'suppress_non_speech_tokens': suppressNonSpeechTokens,
-      'keep_model_loaded': keepModelLoaded,
-    }),
-  ]);
-
-  try {
-    await started.future;
-  } catch (_) {
-    worker.kill(priority: Isolate.immediate);
-    fromWorker.close();
-    await partials.close();
-    rethrow;
+  @override
+  Future<void> dispose() async {
+    if (!_partials.isClosed) await _partials.close();
   }
-  return session;
 }
 
-void _liveWorker(SendPort toMain) {
-  final DynamicLibrary lib = openWhisperLibrary();
-  final start = lib.lookupFunction<_StreamStartNative, _StreamStartNative>(
-    'stream_start',
-  );
-  final feed = lib.lookupFunction<_StreamFeedNative, _StreamFeedDart>(
-    'stream_feed',
-  );
-  final stopFn = lib.lookupFunction<_StreamStopNative, _StreamStopNative>(
-    'stream_stop',
-  );
+/// Real-time Sherpa OnlineRecognizer session (Zipformer/Icefall).
+class SherpaOnlineLiveSession implements SherpaLiveSession {
+  SherpaOnlineLiveSession._(this._model);
 
-  final ReceivePort inbox = ReceivePort();
-  toMain.send(['ready', inbox.sendPort]);
+  final WhisperOnnxPaths _model;
+  final StreamController<String> _partials =
+      StreamController<String>.broadcast();
 
-  String lastPartial = '';
-  int pendingByte = -1;
+  sherpa_onnx.OnlineRecognizer? _recognizer;
+  sherpa_onnx.OnlineStream? _stream;
+  bool _stopped = false;
+  IOSink? _sink;
+  String _latest = '';
 
-  inbox.listen((dynamic message) {
-    final List<dynamic> msg = message as List<dynamic>;
-    switch (msg[0] as String) {
-      case 'start':
-        final Pointer<Utf8> body = (msg[1] as String).toNativeUtf8();
-        try {
-          final Map<String, dynamic> result = decodeNativeJson(start(body));
-          if (result['@type'] == 'error') {
-            toMain.send(['error', result['message']]);
-          } else {
-            toMain.send(const ['started']);
-          }
-        } finally {
-          malloc.free(body);
-        }
-      case 'feed':
-        Uint8List bytes = msg[1] as Uint8List;
-        if (pendingByte >= 0 ||
-            bytes.offsetInBytes.isOdd ||
-            bytes.length.isOdd) {
-          final Uint8List merged = Uint8List(
-            bytes.length + (pendingByte >= 0 ? 1 : 0),
-          );
-          var offset = 0;
-          if (pendingByte >= 0) merged[offset++] = pendingByte;
-          merged.setRange(offset, offset + bytes.length, bytes);
-          if (merged.length.isOdd) {
-            pendingByte = merged.last;
-            bytes = Uint8List.sublistView(merged, 0, merged.length - 1);
-          } else {
-            pendingByte = -1;
-            bytes = merged;
-          }
-        }
-        if (bytes.isEmpty) return;
-        final Int16List samples = bytes.buffer.asInt16List(
-          bytes.offsetInBytes,
-          bytes.length ~/ 2,
-        );
-        final Pointer<Float> pcm = malloc.allocate<Float>(
-          samples.length * sizeOf<Float>(),
-        );
-        final Float32List dest = pcm.asTypedList(samples.length);
-        for (var i = 0; i < samples.length; i++) {
-          dest[i] = samples[i] / 32768.0;
-        }
-        try {
-          final Map<String, dynamic> result = decodeNativeJson(
-            feed(pcm, samples.length),
-          );
-          if (result['@type'] == 'error') {
-            toMain.send(['error', result['message']]);
-          } else {
-            final String text = result['text'] as String? ?? '';
-            if (text != lastPartial) {
-              lastPartial = text;
-              toMain.send(['partial', text]);
-            }
-          }
-        } finally {
-          malloc.free(pcm);
-        }
-      case 'stop':
-        final Map<String, dynamic> result = decodeNativeJson(stopFn());
-        toMain.send([
-          'final',
-          result['@type'] == 'error'
-              ? lastPartial
-              : result['text'] as String,
-        ]);
-        inbox.close();
+  @override
+  Stream<String> get partials => _partials.stream;
+
+  @override
+  void setSink(IOSink? sink) => _sink = sink;
+
+  Future<void> _init() async {
+    _ensureBindings();
+    try {
+      final config = sherpa_onnx.OnlineRecognizerConfig(
+        feat: const sherpa_onnx.FeatureConfig(
+          sampleRate: 16000,
+          featureDim: 80,
+        ),
+        model: sherpa_onnx.OnlineModelConfig(
+          transducer: sherpa_onnx.OnlineTransducerModelConfig(
+            encoder: _model.encoder,
+            decoder: _model.decoder,
+            joiner: _model.joiner ?? '',
+          ),
+          tokens: _model.tokens,
+          numThreads: 2,
+          debug: true, // Enable debug for now
+          modelType: _model.sherpaModelType,
+        ),
+      );
+      _recognizer = sherpa_onnx.OnlineRecognizer(config);
+      _stream = _recognizer!.createStream();
+      print('SherpaOnlineLiveSession: Initialized successfully');
+    } catch (e, stack) {
+      print('SherpaOnlineLiveSession: Initialization failed: $e');
+      print(stack);
+      _partials.addError(e);
     }
-  });
+  }
+
+  @override
+  void feed(Uint8List pcm16Bytes) {
+    if (_stopped || _recognizer == null || _stream == null) return;
+    _sink?.add(pcm16Bytes);
+    final floats = _pcm16ToFloat(pcm16Bytes);
+    if (floats.isEmpty) return;
+
+    try {
+      _stream!.acceptWaveform(samples: floats, sampleRate: 16000);
+      while (_recognizer!.isReady(_stream!)) {
+        _recognizer!.decode(_stream!);
+      }
+      final result = _recognizer!.getResult(_stream!);
+      if (result.text.isNotEmpty) {
+        _latest = result.text;
+        print('SherpaOnlineLiveSession: Got text: ${result.text}');
+        _partials.add(result.text);
+      }
+    } catch (e) {
+      print('SherpaOnlineLiveSession: Feed error: $e');
+    }
+  }
+
+  @override
+  Future<String> stop() async {
+    if (_stopped) return '';
+    _stopped = true;
+    await _sink?.close();
+    _sink = null;
+
+    if (_recognizer != null && _stream != null) {
+      _stream!.inputFinished();
+      while (_recognizer!.isReady(_stream!)) {
+        _recognizer!.decode(_stream!);
+      }
+      final result = preferSpokenTranscript(
+        _recognizer!.getResult(_stream!).text,
+        _latest,
+      );
+      if (result.isNotEmpty && !_partials.isClosed) {
+        _partials.add(result);
+      }
+      await dispose();
+      return result;
+    }
+
+    await dispose();
+    return '';
+  }
+
+  @override
+  Future<void> dispose() async {
+    _stream?.free();
+    _recognizer?.free();
+    _stream = null;
+    _recognizer = null;
+    if (!_partials.isClosed) await _partials.close();
+  }
+}
+
+Float32List pcm16LeToFloat32(List<int> bytes) {
+  final even = bytes.length - (bytes.length % 2);
+  final out = Float32List(even ~/ 2);
+  if (even == 0) return out;
+  final pcm = Uint8List(even);
+  pcm.setRange(0, even, bytes);
+  final view = ByteData.sublistView(pcm);
+  for (var i = 0; i < out.length; i++) {
+    out[i] = view.getInt16(i * 2, Endian.little) / 32768.0;
+  }
+  return out;
+}
+
+Float32List _pcm16ToFloat(List<int> bytes) => pcm16LeToFloat32(bytes);
+
+Future<SherpaLiveSession> startSherpaLiveSession({
+  required WhisperOnnxPaths model,
+  String lang = 'auto',
+  bool translate = false,
+}) async {
+  if (model.isOnline) {
+    final session = SherpaOnlineLiveSession._(model);
+    await session._init();
+    return session;
+  } else {
+    return MalinaliWhisperLiveSession._(<int>[], model, lang, translate);
+  }
+}
+
+/// Legacy alias
+Future<MalinaliWhisperLiveSession> startMalinaliWhisperLiveSession({
+  required WhisperOnnxPaths model,
+  String lang = 'auto',
+  bool translate = false,
+}) async {
+  return MalinaliWhisperLiveSession._(<int>[], model, lang, translate);
+}
+
+/// No-op: sherpa recognizers are freed after each decode.
+Future<void> whisperReleaseModel() async {}
+
+sherpa_onnx.OfflineModelConfig _offlineModelConfig({
+  required String tokens,
+  required int numThreads,
+  required String modelType,
+  required String encoder,
+  required String decoder,
+  required String? joiner,
+  required String language,
+  required bool translate,
+}) {
+  final whisper = modelType == 'whisper';
+  final transducer = modelType == 'transducer';
+  return sherpa_onnx.OfflineModelConfig(
+    tokens: tokens,
+    numThreads: numThreads,
+    debug: false,
+    modelType: modelType,
+    whisper:
+        whisper
+            ? sherpa_onnx.OfflineWhisperModelConfig(
+              encoder: encoder,
+              decoder: decoder,
+              language: language == 'auto' ? '' : language,
+              task: translate ? 'translate' : 'transcribe',
+            )
+            : const sherpa_onnx.OfflineWhisperModelConfig(),
+    transducer:
+        transducer
+            ? sherpa_onnx.OfflineTransducerModelConfig(
+              encoder: encoder,
+              decoder: decoder,
+              joiner: joiner ?? '',
+            )
+            : const sherpa_onnx.OfflineTransducerModelConfig(),
+  );
 }
